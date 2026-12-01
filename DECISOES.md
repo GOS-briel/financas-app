@@ -1074,7 +1074,7 @@ O frontend PWA (Etapa 12) será servido em outra origem (outra porta) e consumir
 ## ADR-026 — Arquitetura do frontend PWA
 
 **Data:** 2026-11-10 (decisões, 12.1) / 2026-11-11 (implementação, 12.2)
-**Status:** Decidido
+**Status:** Decidido; A, B e F atualizadas pela [ADR-026-v2](#adr-026-v2--arquitetura-do-frontend-bibliotecas-locais-em-vendor-e-a-6ª-tela)
 
 ### Contexto
 
@@ -1336,7 +1336,7 @@ Critério 1 da v1: registrar um gasto em **menos de 10 segundos**. A tela abre p
 ## ADR-029 — Tela de tetos: edição em lote, herança visível e gasto como referência
 
 **Data:** 2026-11-19 (decisões e implementação, 12.7)
-**Status:** Decidido
+**Status:** Decidido; A atualizada pela [ADR-029-v2](#adr-029-v2--a-engrenagem-abre-configurações-os-tetos-ficam-no-hub)
 
 ### Contexto
 
@@ -1639,6 +1639,227 @@ O cabeçalho diz "compras de setembro" para a fatura que vence em 10/10. A fatur
 - O uso real mostrar sugestões erradas aceitas no lote: "Aceitar N" pedir revisão antes, ou só aceitar as de confiança alta (ADR-020).
 - O celular (12.8/12.9) mostrar problemas no seletor compacto (alvos de toque de 8 ícones numa linha em 360 px).
 - Outro banco for suportado: o "compras de <mês anterior>" depende do fechamento do Bradesco.
+
+---
+
+## ADR-026-v2 — Arquitetura do frontend: bibliotecas locais em vendor/ e a 6ª tela
+
+**Data:** 2026-11-25 (decisões e implementação, 12.8a) / 2026-12-01 (validação)
+**Status:** Decidido
+**Atualiza:** [ADR-026](#adr-026--arquitetura-do-frontend-pwa) — decisões A (bibliotecas), B (telas) e F (barra). O resto da ADR-026 continua valendo.
+
+### Contexto
+
+A ADR-026 trazia Alpine.js 3.17.5 e Tabler Icons 3.51.0 do cdnjs, com SRI, e já previa no "Reabrir se" decidir entre cache e cópia local (vendor) quando o app virasse PWA. Na 12.8a, a casca offline (ADR-033) precisa abrir sem rede: a CDN deixa de servir. Além disso, a ADR-026 fala em 4 telas: antes da 12.8a o app já tinha 5 `<section>` (os Tetos entraram na 12.7), e a 6ª, Configurações, nasce nesta etapa.
+
+### Decisões
+
+**A. Bibliotecas locais em `frontend/vendor/`, no lugar da CDN**
+- `vendor/alpinejs-3.17.5/cdn.min.js` e `vendor/tabler-icons-3.51.0/` (CSS + `fonts/tabler-icons.woff2`), **mesmas versões de antes**, com a versão no nome da pasta.
+- Licenças junto: `LICENSE.md` do Alpine (tag `v3.17.5` do repositório oficial; o pacote do npm não traz o arquivo) e `LICENSE` do Tabler (pacote do npm). Ambas MIT.
+- `vendor/LEIAME.md` registra, para cada arquivo, a origem, o tamanho, o SHA-256 e a prova.
+
+**B. Prova de origem de cada arquivo (feita na entrada)**
+- **Alpine `cdn.min.js` e o CSS do Tabler:** o SHA-512 do arquivo baixado é **igual ao SRI que o `index.html` já usava**. Prova de que são exatamente os arquivos de antes.
+- **Fonte do Tabler (`tabler-icons.woff2`) e `LICENSE`:** extraídos do pacote `@tabler/icons-webfont@3.51.0` do registry do npm, cujo SHA-512 é **igual ao `dist.integrity` publicado pelo registry**. Conferência cruzada: o woff2 do pacote é byte a byte igual ao do cdnjs na mesma versão.
+
+**C. Sem SRI nos arquivos locais**
+- O SRI protege contra um servidor **de terceiros** trocar o arquivo. Os arquivos agora vêm **da mesma origem** do app, junto com o `index.html` que os referencia: quem pudesse trocar um poderia trocar o outro, e o SRI não acrescentaria proteção.
+- A integridade fica com: o **Git** (qualquer mudança aparece no diff e na revisão), a **conferência na entrada** (decisão B) e o **carimbo da casca** (ADR-033), que faz o CI falhar se um arquivo do `vendor/` mudar sem uma versão nova do cache.
+
+**D. Tabler: só woff2, num único `@font-face`**
+- O CSS do Tabler 3.51 divide a fonte em **48 `@font-face`**, cada um com o seu woff2 e um `unicode-range`. O CSS local passou a ter **um único `@font-face`**, apontando para a fonte completa num arquivo só (511.560 bytes). As **5.296 classes `.ti-*` ficam intactas**, assim como o comentário de licença; nada mais mudou (o ajuste está descrito no `vendor/LEIAME.md`).
+- Só o formato woff2 (sem woff nem ttf): é suportado por todos os navegadores-alvo.
+
+**E. Telas: 6 `<section>`** (substitui "as 4 telas" da ADR-026 B)
+- Dashboard, Registrar, Tetos (12.7), **Configurações** (12.8a), Histórico e Importar. A barra inferior continua com 5 posições; a engrenagem abre Configurações, e os Tetos ficam dentro dela (ADR-029-v2).
+
+### Alternativas descartadas
+
+- **B1 — continuar na CDN e o Service Worker guardar as respostas dela:** as respostas de outra origem exigem cuidado com CORS e respostas opacas, a casca dependeria do cdnjs estar no ar na primeira visita, e a 1ª instalação offline ficaria frágil. Local é mais simples de provar e de testar.
+- **B3 — trocar a webfont por SVGs dos ícones usados:** reduziria muito o peso, mas muda o markup de todas as telas. Fica como evolução (abaixo).
+- **Tabler "B" — manter o CSS do CDN e os 48 arquivos, pré-cacheando só os que contêm os ícones usados:** menos bytes, mas frágil: um ícone novo de outro grupo funcionaria online e **sumiria offline**.
+- **Tabler "C" — manter os 48 arquivos e pré-cachear todos:** sem a fragilidade, mas 48 arquivos no vendor e no pré-cache para usar ~24 ícones.
+
+### Justificativa
+
+1. A casca abre sem rede e sem depender de terceiros.
+2. As mesmas versões, provadas pelo SRI antigo e pelo `dist.integrity` do npm: a troca de origem não muda nenhum byte do que o app usava.
+3. Um arquivo de fonte só: simples de guardar, de conferir e de reduzir depois.
+
+### Validação (12.8a)
+
+- Headless (Playwright + Edge): **nenhuma requisição à CDN** (só a própria origem e a API); Alpine e Tabler carregados de `vendor/`; os **24 ícones usados** com glifo e a fonte local com status `loaded` (um único `@font-face`).
+- pytest (CI): o `index.html` não tem nenhum `http(s)://`; o CSS local aponta só para `./fonts/tabler-icons.woff2`, que está no pré-cache.
+- Navegador (Gabriel): roteiro completo OK.
+
+### Trade-offs aceitos
+
+- **511 KB de fonte para ~24 ícones** no pré-cache (uma vez por versão).
+- Atualizar uma biblioteca passa a ser manual: baixar, conferir a prova, trocar a pasta versionada e aumentar o carimbo.
+
+### Evolução prevista (12.10)
+
+- **Subsetting:** gerar um woff2 só com os ícones usados (de 511 KB para poucos KB).
+- **B3:** ou trocar a webfont por SVGs inline dos ícones usados.
+
+### Reabrir se:
+
+- O peso da fonte pesar na primeira instalação (antecipar o subsetting).
+- Uma biblioteca precisar de atualização de segurança (refazer a prova e o carimbo).
+- O projeto ganhar build (aí um bundler pode cuidar das cópias).
+
+---
+
+## ADR-029-v2 — A engrenagem abre Configurações; os Tetos ficam no hub
+
+**Data:** 2026-11-25 (decisão e implementação, 12.8a) / 2026-12-01 (validação)
+**Status:** Decidido
+**Atualiza:** [ADR-029](#adr-029--tela-de-tetos-edição-em-lote-herança-visível-e-gasto-como-referência) — decisão A (acesso). O resto da ADR-029 continua valendo.
+
+### Contexto
+
+Na 12.7, a engrenagem da barra inferior passou a abrir a tela de Tetos (ADR-029 A), porque ainda não havia Configurações. A 12.8a precisa de uma tela de Configurações (versão do app e "Atualizar", ADR-033), e a barra tem as 5 posições ocupadas.
+
+### Decisão
+
+- **A engrenagem abre Configurações**, um hub: no topo, **"Tetos por categoria ›"**; depois, a versão do app e o "Atualizar".
+- Os Tetos ficam **a um toque pelo hub** e continuam **direto pelo "Definir tetos"** do convite do Dashboard.
+- A engrenagem fica com `aria-current="page"` e o destaque de ativa **nas duas telas** (Configurações e Tetos), e recebe o ponto de versão nova (ADR-033).
+- `aria-label` "Configurações" ("Configurações, nova versão disponível" quando há o ponto) e `title` "Configurações".
+
+### Alternativas descartadas
+
+- **Versão e "Atualizar" dentro da tela de Tetos:** nenhuma navegação mudaria, mas versão do app dentro de "Tetos" fica deslocado e não escala para outras configurações.
+- **6ª posição na barra inferior:** apertaria os alvos de toque em 360 px (são 5 hoje, com o + maior no meio).
+
+### Justificativa
+
+1. A engrenagem passa a significar o que todo mundo espera dela: configurações.
+2. Tetos é configuração (muda pouco, uma vez por mês); um toque a mais é aceitável, e o atalho do Dashboard cobre o primeiro uso.
+3. O hub tem lugar para o que vier (modo escuro na 12.10, por exemplo) sem mexer na barra.
+
+### Validação (12.8a)
+
+- Headless: a engrenagem abre Configurações com `aria-current`; "Tetos por categoria ›" abre os Tetos com a engrenagem ainda ativa. O roteiro dos Tetos (12.7) foi ajustado para abrir pelo hub e segue com 47 verificações OK.
+- Navegador (Gabriel): roteiro OK.
+
+### Trade-offs aceitos
+
+- Um toque a mais para chegar aos Tetos pela barra.
+
+### Reabrir se:
+
+- O uso real mostrar que os Tetos são abertos com frequência pela barra (considerar atalho no Dashboard além do convite).
+
+---
+
+## ADR-033 — PWA: Service Worker, manifest, ícones, aviso de versão e Configurações mínima
+
+**Data:** 2026-11-25 (decisões e implementação, 12.8a) / 2026-12-01 (validação)
+**Status:** Decidido
+
+### Contexto
+
+O app passa a ser PWA, testado no PC via localhost (12.8a). Os testes no celular dependem da 12.8b. Etapa só de frontend: o backend não mudou. As bibliotecas locais estão na ADR-026-v2, e a engrenagem que abre Configurações, na ADR-029-v2.
+
+### Decisões
+
+**A2 — Casca offline**
+- `frontend/sw.js` (na raiz de `frontend/`, **escopo `/`**, conferido com o `servidor_frontend.py`) guarda os arquivos do app numa lista explícita `PRE_CACHE`: HTML, CSS, JS, `vendor/`, ícones, manifest e favicon. A instalação usa `cache.addAll` com `cache: 'reload'` (nunca do cache HTTP).
+- **Nunca intercepta nem guarda chamadas à API:** pedidos de outra origem (a API em `127.0.0.1:5000`) e de qualquer coisa fora do `PRE_CACHE` não passam pelo `respondWith` e vão direto à rede. Navegação só é atendida para a raiz e o `index.html`.
+- Sem rede, o app abre e cada tela mostra o estado de erro que já existe (faixa "Não foi possível conectar…" + "Tentar de novo").
+- `activate` apaga os caches `financas-casca-*` antigos e faz `clients.claim()`: na primeira instalação, a página já fica com a casca sem recarregar.
+
+**C2 — Cache primeiro, com aviso de versão nova**
+- A versão nova **fica esperando** (sem `skipWaiting` automático) até o usuário tocar em **"Atualizar"** (mensagem `ATIVAR` → `skipWaiting` → `controllerchange` → recarrega) ou até o app ser fechado por completo e reaberto.
+- O `js/pwa.js` registra o SW, procura versão nova ao abrir e quando o app volta a ficar visível, e pergunta a versão a cada worker por `MessageChannel`. O `sw.js` é a **única fonte** do número.
+- **Aviso embaixo, acima da barra inferior**, empilhado com o aviso temporário ("Gasto salvo · Desfazer") no mesmo contêiner (um não cobre o outro): "Nova versão do app disponível · Atualizar · Depois · X".
+- **"Depois" e X** fecham o aviso, e aparece um **ponto na engrenagem** (`aria-label` "Configurações, nova versão disponível"). O ponto some quando a versão nova entra, pelo botão ou ao reabrir o app fechado.
+- **"Em andamento" ampliado:** o aviso não aparece (nem recarrega) enquanto a tela ativa for **Registrar** (gasto novo ou edição) ou **Importar** (inclusive a prévia), enquanto houver `lancamentoEmEdicao` ou `importacaoEmAndamento`, ou enquanto os **Tetos** tiverem alterações não salvas. O briefing citava os dois estados do store; o gasto **novo** pela metade não preenche `lancamentoEmEdicao`, por isso a tela ativa entra na regra.
+- **Configurações mínima** (6ª `<section>`): "Tetos por categoria ›" (ADR-029-v2), "Versão do app `<versão>`", e "Nova versão disponível [Atualizar]" ou "Em dia". O "Atualizar" de lá funciona sempre (é escolha explícita); com uma categorização em andamento, avisa antes: "A lista da importação em andamento fecha; os itens continuam em Sem categoria" (o estado da importação só existe em memória, ADR-032).
+
+**Carimbo de versão `AAAA.MM.DD-N` e a proteção contra esquecê-lo**
+- `VERSAO_CACHE` no `sw.js` (ex.: `2026.11.25-1`): a data da mudança e um contador no dia, legível em Configurações. O nome do cache é `financas-casca-<versão>`.
+- `tests/casca_versao.json` registra `{versao, hash}`, gerado por `scripts/carimbar_casca.py`. O hash é SHA-256 dos arquivos do `PRE_CACHE` (lidos do próprio `sw.js`), com os **arquivos de texto normalizados para LF**: o checkout no Windows usa CRLF e o do CI, LF.
+- **Teste no CI** (`tests/unit/test_casca_pwa.py`): falha se os arquivos mudaram e a versão não, ou se a versão mudou e o registro não. **O script recusa carimbar** um hash novo com a versão antiga (rodá-lo não "apaga" a proteção) e recusa versão fora do formato.
+- Testes do próprio comparador: falha quando deveria (texto e binário), passa depois de aumentar e carimbar, e o CRLF não muda o hash de texto.
+- Outros testes: todo arquivo do `PRE_CACHE` existe (um 404 derruba a instalação em silêncio); tudo o que o `index.html` carrega está no `PRE_CACHE`; ícones do manifest existem com o tamanho declarado; as cores do manifest correspondem ao tema.
+- Lembrete no `CLAUDE.md`: "mudou arquivo do frontend → aumentar a versão do cache".
+
+**Manifest**
+- `frontend/manifest.json` (o `.json` sai com o MIME certo no servidor de desenvolvimento): `name` e `short_name` "Finanças", `lang` `pt-BR`, `display` `standalone`, `start_url` e `scope` `./`.
+- **Cores provisórias:** `theme_color` `#000000` (= `--cor-primaria`, barra do sistema preta) e `background_color` `#FFFFFF` (= `--cor-fundo`, abertura branca); o `<meta name="theme-color">` continua `#000000`. A correspondência está comentada no `variables.css` e no `index.html` e é conferida por um teste.
+- Tags do iPhone: `apple-touch-icon`, `apple-mobile-web-app-title`, `apple-mobile-web-app-status-bar-style default`, `apple-mobile-web-app-capable` e `mobile-web-app-capable`.
+
+**D4 — Ícone provisório "R$"**
+- Monograma "R$" branco sobre preto, desenhado por `scripts/gerar_icones.py` **só com o Pillow** e a fonte embutida dele (Aileron Regular; o cifrão foi conferido antes de gerar).
+- Gera `icone-192`, `icone-512`, `icone-512-maskable` (o "R$" inteiro dentro do **círculo seguro de 80%**), `apple-touch-icon-180` e `favicon.ico` (16, 32 e 48).
+- **Traço misto:** regular nos grandes; **engrossado** nos pequenos do favicon (0,4 / 0,5 / 0,6 px em 16 / 32 / 48), escolhido numa prancha comparativa (em 16 px, de 0,6 para cima o "R$" vira borrão).
+- `frontend/icons/LEIAME.md` documenta onde ficam, os tamanhos, a área segura e como trocar pelo desenho definitivo (substituir os PNGs com os mesmos nomes, ou ajustar e rodar o script; nos dois casos, aumentar o carimbo).
+
+**E1 — Sem botão "Instalar"**
+- O app não tem botão próprio de instalação; instala-se pelo menu do navegador.
+
+**Ferramentas de validação fora do Git**
+- Os roteiros automáticos usam Playwright `1.65.2` (com `greenlet 3.5.6`, Python 3.14.0) num venv do scratchpad, com o Edge já instalado (`channel="msedge"`, sem baixar navegador). Nem o Playwright nem os roteiros entram no repositório ou no `requirements-dev.txt`.
+
+### Alternativas descartadas
+
+- **A1 — só instalável (manifest, sem casca offline):** sem rede, aparece a página de erro do navegador em vez da casca do app.
+- **C1 — cache primeiro, com número de versão e sem aviso:** a versão nova só entra na segunda abertura (com o app fechado por completo), e esquecer o carimbo deixa código velho rodando sem ninguém perceber.
+- **C3 — rede primeiro para os arquivos do app, com prazo de ~3 s para cair no cache:** cada abertura espera a rede (lenta no celular), e o C2 dá controle sobre quando atualizar.
+- **E2 — botão "Instalar" no app** (`beforeinstallprompt`): o evento não existe no iPhone e muda conforme o navegador; para um app pessoal, instalar pelo menu uma vez basta.
+- **Ícones D2 (carteira do Tabler, genérica) e D3 (letra F em fundo claro):** escolhido o D4, com o "R$" provisório até o desenho do Gabriel.
+- **O ponto apenas indicativo, e o toque nele reabrindo o aviso:** o ponto leva a Configurações, onde a versão e o "Atualizar" já estão com contexto; reabrir o aviso flutuante duplicaria o caminho.
+
+### Alternativa avaliada: offline completo (A3 + A4)
+
+Mostrar os últimos dados vistos (com o horário) quando não há rede (A3) e guardar gastos registrados sem rede para enviar depois (A4). **Adiado**, por três motivos:
+
+1. **Duplicidade:** se o gasto chega ao servidor mas a resposta se perde, o reenvio grava duas vezes. Evitar isso exige uma **chave de idempotência no `POST /lancamentos`**, ou seja, mudança no backend.
+2. **ADR-027 ("exibe, não recalcula"):** os gastos pendentes não podem ser somados aos tetos e ao hero no frontend; teriam de aparecer numa lista à parte, com outra lógica de tela.
+3. **Só tem valor no celular**, que depende da 12.8b (acesso ao backend fora do `localhost`).
+
+**Reabrir se** (12.8c ou v2):
+- Projetar a chave de idempotência no backend.
+- Guardar a fila de gastos no IndexedDB.
+- Enviar ao abrir o app ou quando a conexão voltar (Background Sync não existe no iOS).
+- Exibir dados antigos sempre com o horário em que foram obtidos.
+
+### Justificativa
+
+1. A casca abre na hora, com ou sem rede; os dados continuam vindo só do backend, sem risco de mostrar número velho como se fosse atual.
+2. O usuário decide quando atualizar, e nada que está pela metade é perdido.
+3. Esquecer o carimbo deixa quem já instalou com arquivos velhos, um erro silencioso; o teste o transforma em falha no CI.
+4. Ícone provisório gerado por script: trocar pelo desenho definitivo é substituir arquivos.
+
+### Validação (12.8a)
+
+- **Headless (Playwright + Edge, 34 verificações, duas rodadas):** SW `activated` e página controlada já na 1ª carga; manifest e instalabilidade sem erros (`Page.getAppManifest` e `Page.getInstallabilityErrors`); nenhuma requisição à CDN; casca com `fromServiceWorker = true` e **nenhuma chamada à API servida pelo SW**; offline com a faixa de erro e "Tentar de novo" (e a volta online); versão nova: aviso, X com o ponto e o `aria-label`, Configurações com "Atualizar"; espera com gasto pela metade, Importar aberto, importação em andamento, edição e tetos alterados; "Atualizar" recarrega e deixa só o cache novo; **reabrir com tudo fechado também entra a versão nova**.
+- **pytest:** 405 testes, cobertura do backend 98,97%; o teste do carimbo **falhou** quando um arquivo do pré-cache mudou sem versão nova, e também pegou uma versão fora do formato durante a validação manual.
+- **Regressões:** 12.4 (51), 12.5 (51), 12.6b (45) e 12.7 (47).
+- **Navegador (Gabriel):** manifest e ícones no DevTools, instalação pelo Chrome (abre como janela), offline e volta, versão nova completa, larguras 360/412 e o empilhamento dos avisos.
+- Tudo no PC; o celular fica para a 12.8b.
+
+### Cores provisórias até o modo escuro (12.10)
+
+Barra do sistema preta e abertura branca são provisórias. Na 12.10 entra o **modo escuro**: segue o sistema, tem escolha manual em Configurações e uma variante toda preta; a cor da barra passa a acompanhar o modo. Nada de modo escuro foi implementado agora.
+
+### Trade-offs aceitos
+
+- Quem não toca em "Atualizar" fica na versão antiga até fechar o app por completo.
+- Fechar ou recarregar o app perde a lista da importação em andamento (só memória, ADR-032); o "Atualizar" de Configurações avisa disso.
+- 511 KB de fonte no pré-cache (ADR-026-v2) até o subsetting.
+- O hash do carimbo não cobre o próprio `sw.js` (o navegador já detecta mudança nele byte a byte).
+- Durante o desenvolvimento, o SW pode segurar arquivos antigos: o `CLAUDE.md` explica o "Update on reload" e o "Unregister".
+
+### Reabrir se:
+
+- A 12.8b mostrar problemas no celular (instalação no iPhone, barra, ícones recortados).
+- O modo escuro (12.10) entrar: a cor da barra passa a acompanhar o modo.
+- O offline completo (A3 + A4) entrar: ver a seção própria acima.
+- O backend for hospedado (12.9): a casca e a API continuam em origens diferentes; conferir de novo que a API não passa pelo SW.
 
 ---
 

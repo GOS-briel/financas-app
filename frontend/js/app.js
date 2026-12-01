@@ -34,6 +34,9 @@ document.addEventListener('alpine:init', () => {
     // Fatura importada ainda em categorização (ADR-032): { mes, ano, vencimento }.
     // Só em memória: sair e voltar à tela retoma a lista; recarregar a página, não.
     importacaoEmAndamento: null,
+    // PWA (ADR-033), preenchido pelo js/pwa.js. versaoNova: versão em espera
+    // (texto) ou null; avisoFechado: o usuário tocou em "Depois" ou no X.
+    pwa: { suportado: false, versao: null, versaoNova: null, avisoFechado: false },
 
     // O Alpine chama init() do store automaticamente, logo após registrá-lo
     init() {
@@ -77,6 +80,30 @@ document.addEventListener('alpine:init', () => {
 
     cancelarNavegacao() {
       this.navegacaoPendente = null;
+    },
+
+    // ---------- Versão nova do app (ADR-033 C2) ----------
+    // Algo pela metade que recarregar a página perderia: o aviso espera.
+    get emAndamento() {
+      return this.telaAtiva === 'registrar'        // gasto novo ou edição aberta
+        || this.telaAtiva === 'importar'           // inclui a prévia
+        || this.lancamentoEmEdicao !== null
+        || this.importacaoEmAndamento !== null
+        || this.alteracoesNaoSalvas() > 0;         // tetos alterados e não salvos
+    },
+    get mostrarAvisoVersao() {
+      return Boolean(this.pwa.versaoNova) && !this.pwa.avisoFechado && !this.emAndamento;
+    },
+    // O ponto na engrenagem aparece depois de fechar o aviso e some quando a
+    // versão nova entrar (pelo "Atualizar" ou ao reabrir o app fechado)
+    get pontoConfiguracoes() {
+      return Boolean(this.pwa.versaoNova) && this.pwa.avisoFechado;
+    },
+    fecharAvisoVersao() {
+      this.pwa.avisoFechado = true;
+    },
+    atualizarApp() {
+      window.pwa?.ativarVersaoNova();
     },
 
     // Aceita mês fora de 1-12 (ex.: mes + 1 em dezembro vira janeiro do ano seguinte)

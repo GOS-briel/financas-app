@@ -957,12 +957,15 @@ body {
   background: var(--cor-fundo);
 }
 
-/* ---------- Aviso global (acima da barra inferior) ---------- */
-.aviso-regiao {
+/* ---------- Avisos globais (acima da barra inferior), empilhados ---------- */
+.avisos {
   position: fixed;
   left: var(--espaco-md);
   right: var(--espaco-md);
   bottom: calc(var(--altura-barra-inferior) + env(safe-area-inset-bottom) + var(--espaco-sm));
+  display: flex;
+  flex-direction: column;
+  gap: var(--espaco-sm);
   max-width: 608px;
   margin: 0 auto;
   pointer-events: none;
@@ -989,7 +992,84 @@ body {
   text-underline-offset: 2px;
 }
 
-.aviso__acao:focus-visible {
+.aviso__acao:focus-visible,
+.aviso__fechar:focus-visible {
   outline: 2px solid var(--cor-fundo);
   outline-offset: 2px;
+}
+
+.aviso__botoes {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--espaco-xs);
+}
+
+.aviso__acao--leve {
+  font-weight: 400;
+}
+
+.aviso__fechar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 1rem;
+}
+
+/* ---------- Ponto de versão nova na engrenagem (ADR-033) ---------- */
+.barra-inferior__item {
+  position: relative;
+}
+
+.ponto-novidade {
+  position: absolute;
+  top: 14px;
+  left: calc(50% + 6px);
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--cor-fundo);
+  border-radius: 50%;
+  background: var(--cor-estado-estourado-texto);
+}
+
+/* ---------- Configurações ---------- */
+.lista-config {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--cor-borda);
+}
+
+.config__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espaco-md);
+  width: 100%;
+  padding: var(--espaco-md) 0;
+  border-bottom: 1px solid var(--cor-borda);
+  text-align: left;
+}
+
+.config__item > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.config__titulo {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.config__versao,
+.config__nova {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--espaco-sm);
+}
+
+.config__nova {
+  width: 100%;
 }

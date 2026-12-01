@@ -3,14 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Barra do sistema PRETA (= --cor-primaria) e abertura BRANCA (= --cor-fundo),
+       os mesmos valores do manifest.json. PROVISÓRIO: na 12.10 entra o modo escuro
+       e a barra passa a acompanhar o modo (ADR-033). -->
   <meta name="theme-color" content="#000000">
   <title>Finanças</title>
 
-  <!-- Ícones: Tabler via webfont (ADR-026) -->
-  <link rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.51.0/tabler-icons.min.css"
-        integrity="sha512-rNRApBa8uVGZdkCyRt5p1VKY6XlAN5iXbKtJfpMassLFruWL5L/IOJmA5jFPU7R/HgVK9+Th0rUiPTFRYss4pg=="
-        crossorigin="anonymous" referrerpolicy="no-referrer">
+  <!-- PWA (ADR-033): manifest, ícones e tags do iPhone. Ícones em icons/LEIAME.md -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Finanças">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+  <!-- Ícones: Tabler via webfont, cópia local em vendor/ (ADR-026-v2) -->
+  <link rel="stylesheet" href="vendor/tabler-icons-3.51.0/tabler-icons.min.css">
   <link rel="stylesheet" href="css/reset.css">
   <link rel="stylesheet" href="css/variables.css">
   <link rel="stylesheet" href="css/style.css">
@@ -27,11 +36,12 @@
   <script defer src="js/telas/tetos.js"></script>
   <script defer src="js/telas/historico.js"></script>
   <script defer src="js/telas/importar.js"></script>
+  <script defer src="js/telas/configuracoes.js"></script>
   <script defer src="js/app.js"></script>
-  <script defer
-          src="https://cdnjs.cloudflare.com/ajax/libs/alpinejs/3.17.5/cdn.min.js"
-          integrity="sha512-6KnFhHgmSX+kDsTz55gSTvN6Q7LnjIregXoc1Tz/wvv2TLjJQ41zneZbAiHogivc0Q71Tv1OLxK9GDRjZQyscQ=="
-          crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <!-- Depois do app.js: o pwa.js usa o store no alpine:init -->
+  <script defer src="js/pwa.js"></script>
+  <!-- Alpine local em vendor/ (ADR-026-v2), sem SRI: a integridade vem do Git -->
+  <script defer src="vendor/alpinejs-3.17.5/cdn.min.js"></script>
 </head>
 <body x-data>
   <div class="faixa-erro" role="alert" x-show="$store.app.erroApi" x-text="$store.app.erroApi" x-cloak></div>
@@ -359,6 +369,37 @@
       </form>
     </section>
 
+    <!-- Configurações (ADR-029-v2 e ADR-033): hub da engrenagem -->
+    <section class="tela configuracoes" x-data="configuracoes" x-show="$store.app.telaAtiva === 'configuracoes'" x-cloak>
+      <h1>Configurações</h1>
+
+      <ul class="lista-config">
+        <li>
+          <button type="button" class="config__item" @click="abrirTetos()">
+            <span>
+              <span class="config__titulo">Tetos por categoria</span>
+              <span class="texto-secundario texto-pequeno">Quanto gastar por mês em cada categoria</span>
+            </span>
+            <i class="ti ti-chevron-right" aria-hidden="true"></i>
+          </button>
+        </li>
+      </ul>
+
+      <section class="cartao config__versao" aria-labelledby="titulo-versao">
+        <h2 id="titulo-versao" class="config__titulo">Versão do app <span class="numero" x-text="versao"></span></h2>
+        <template x-if="temVersaoNova">
+          <div class="config__nova">
+            <p><strong>Nova versão disponível</strong></p>
+            <p class="texto-secundario texto-pequeno" x-show="avisoImportacao">
+              A lista da importação em andamento fecha; os itens continuam em "Sem categoria".
+            </p>
+            <button type="button" class="botao-primario" @click="atualizar()">Atualizar</button>
+          </div>
+        </template>
+        <p class="texto-secundario" x-show="!temVersaoNova">Em dia</p>
+      </section>
+    </section>
+
     <section class="tela" x-data="historico" x-show="$store.app.telaAtiva === 'historico'" x-cloak>
       <!-- Mesmo mês do store que o Dashboard (ADR-030 A) -->
       <header class="dash-cabecalho">
@@ -651,16 +692,35 @@
     </section>
   </main>
 
-  <!-- Aviso global (ex.: "Gasto salvo · Desfazer"). A região aria-live fica
-       sempre no DOM para o leitor de tela anunciar quando o texto aparecer. -->
-  <div class="aviso-regiao" role="status" aria-live="polite">
-    <template x-if="$store.app.aviso">
-      <div class="aviso">
-        <span x-text="$store.app.aviso.texto"></span>
-        <button type="button" class="aviso__acao" x-show="$store.app.aviso.lancamentoId"
-                :disabled="$store.app.desfazendo" @click="$store.app.desfazerAviso()">Desfazer</button>
-      </div>
-    </template>
+  <!-- Avisos acima da barra inferior, empilhados: o temporário ("Gasto salvo ·
+       Desfazer") em cima e o de versão nova embaixo (ADR-033). As regiões
+       aria-live ficam sempre no DOM para o leitor de tela anunciar. -->
+  <div class="avisos">
+    <div class="aviso-regiao" role="status" aria-live="polite">
+      <template x-if="$store.app.aviso">
+        <div class="aviso">
+          <span x-text="$store.app.aviso.texto"></span>
+          <button type="button" class="aviso__acao" x-show="$store.app.aviso.lancamentoId"
+                  :disabled="$store.app.desfazendo" @click="$store.app.desfazerAviso()">Desfazer</button>
+        </div>
+      </template>
+    </div>
+    <!-- Versão nova: espera registro/importação em andamento (store.mostrarAvisoVersao) -->
+    <div class="aviso-regiao" role="status" aria-live="polite">
+      <template x-if="$store.app.mostrarAvisoVersao">
+        <div class="aviso aviso--versao">
+          <span>Nova versão do app disponível</span>
+          <span class="aviso__botoes">
+            <button type="button" class="aviso__acao" @click="$store.app.atualizarApp()">Atualizar</button>
+            <button type="button" class="aviso__acao aviso__acao--leve" @click="$store.app.fecharAvisoVersao()">Depois</button>
+            <button type="button" class="aviso__fechar" aria-label="Fechar aviso de versão nova"
+                    @click="$store.app.fecharAvisoVersao()">
+              <i class="ti ti-x" aria-hidden="true"></i>
+            </button>
+          </span>
+        </div>
+      </template>
+    </div>
   </div>
 
   <nav class="barra-inferior" aria-label="Navegação principal">
@@ -691,11 +751,15 @@
       <i class="ti ti-upload" aria-hidden="true"></i>
     </button>
 
-    <button type="button" class="barra-inferior__item" aria-label="Tetos por categoria" title="Tetos por categoria"
-            :class="{ 'ativo': $store.app.telaAtiva === 'tetos' }"
-            :aria-current="$store.app.telaAtiva === 'tetos' ? 'page' : null"
-            @click="$store.app.mostrarTela('tetos')">
+    <!-- Engrenagem = Configurações (hub com os Tetos, ADR-029-v2); ativa nas duas
+         telas. O ponto avisa versão nova depois que o aviso foi fechado (ADR-033). -->
+    <button type="button" class="barra-inferior__item" title="Configurações" aria-label="Configurações"
+            :aria-label="$store.app.pontoConfiguracoes ? 'Configurações, nova versão disponível' : 'Configurações'"
+            :class="{ 'ativo': ['configuracoes', 'tetos'].includes($store.app.telaAtiva) }"
+            :aria-current="['configuracoes', 'tetos'].includes($store.app.telaAtiva) ? 'page' : null"
+            @click="$store.app.mostrarTela('configuracoes')">
       <i class="ti ti-settings" aria-hidden="true"></i>
+      <span class="ponto-novidade" x-show="$store.app.pontoConfiguracoes" aria-hidden="true"></span>
     </button>
   </nav>
 </body>

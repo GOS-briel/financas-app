@@ -29,6 +29,10 @@
   --verde-dark: #1E7B3B;
 
   /* ---------- CAMADA 2 — TEMA ---------- */
+  /* manifest.json: background_color = --cor-fundo (#FFFFFF) e
+     theme_color = --cor-primaria (#000000), igual ao <meta name="theme-color">.
+     Um teste do pytest confere a correspondência (ADR-033). Provisório até o
+     modo escuro da 12.10. */
   --cor-fundo: var(--branco);
   --cor-texto: var(--preto);
   --cor-texto-secundario: var(--cinza-500);

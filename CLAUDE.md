@@ -18,15 +18,24 @@ backend/
   app/fatura/leitor.py  parser da fatura Bradesco (pdfplumber)
   app/db/               SQL puro, um arquivo por recurso (ADR-004)
 frontend/
-  index.html            SPA: cada tela é uma <section> (ADR-026)
+  index.html            SPA: cada tela é uma <section> (6: dashboard, registrar, tetos,
+                        configuracoes, historico, importar — ADRs 026-v2 e 029-v2)
+  sw.js                 Service Worker da casca offline: VERSAO_CACHE + PRE_CACHE (ADR-033)
+  manifest.json         manifest do PWA (ADR-033)
+  favicon.ico           16/32/48 px
+  icons/                ícones do PWA (provisórios) + LEIAME.md: tamanhos e área segura
+  vendor/               Alpine e Tabler locais + LEIAME.md: origem e hashes (ADR-026-v2)
   css/                  reset, variables (3 camadas), style
   js/api.js             window.api — todas as rotas do backend
   js/app.js             Alpine.store('app') — estado compartilhado
+  js/pwa.js             registro do Service Worker e aviso de versão nova
   js/telas/             Alpine.data por tela
   js/util/              formatadores (window.formatar), máscara de centavos (window.mascaraCentavos),
                         seletor de categoria (window.seletorCategoria + mesclarComponente)
 scripts/demo_dashboard.py   API com banco fictício para testes visuais
 scripts/servidor_frontend.py  serve frontend/ sem cache (desenvolvimento)
+scripts/carimbar_casca.py   registra versão + hash da casca em tests/casca_versao.json
+scripts/gerar_icones.py     gera os ícones provisórios (só Pillow)
 tests/                  unit / integration / e2e (pytest, ADR-024)
 .github/workflows/tests.yml  CI: pytest + cobertura a cada push (ADR-024)
 pyproject.toml          configuração do pytest e da cobertura
@@ -83,7 +92,8 @@ Se, no meio do caminho, aparecer algo que mude uma decisão do briefing, **pare 
 - **Etapa de frontend não mexe no backend.** Se precisar, pare e avise antes.
 - **Nunca gravar no banco real (`financas.db`) para testar.** Use banco temporário (como nos testes) ou `scripts/demo_dashboard.py`. Antes de qualquer ação que grave dados reais, pergunte.
 - **O repositório é público.** Nunca commitar PDFs de fatura, bancos `.db`, dados pessoais, caminhos com nome de usuário ou e-mails.
-- **Versões fixas.** Dependências Python com `==`; bibliotecas de CDN com versão exata e SRI (ADR-026).
+- **Versões fixas.** Dependências Python com `==`; bibliotecas do frontend copiadas em `frontend/vendor/` com versão exata no nome da pasta e origem/hash no `vendor/LEIAME.md` (ADR-026-v2).
+- **Mudou arquivo do frontend → aumentar a versão do cache.** Se o arquivo está no `PRE_CACHE` do `frontend/sw.js` (HTML, CSS, JS, vendor, ícones, manifest), aumente `VERSAO_CACHE` (formato `AAAA.MM.DD-N`) e rode `python scripts/carimbar_casca.py`. Sem isso, quem já abriu o app continua com os arquivos velhos, e o teste `tests/unit/test_casca_pwa.py` falha no CI. Arquivo novo carregado pelo `index.html` também entra no `PRE_CACHE` (outro teste cobra).
 - **Cobertura mínima de 80%** no backend (`fail_under`); a suíte inteira deve passar antes do commit.
 - **ADRs são a fonte do "porquê".** Respeite as decisões registradas. Para mudar uma, crie `ADR-NNN-v2` com link para a anterior.
 - **Testes mais abrangentes que o briefing** quando fizer sentido; decisões pequenas viram comentário no código, não ADR.
@@ -94,6 +104,7 @@ Se, no meio do caminho, aparecer algo que mude uma decisão do briefing, **pare 
 - **Windows + Flask:** o Flask sobe numa porta já ocupada sem acusar erro, e as requisições vão para o outro processo. Confira a porta antes (o `demo_dashboard.py` já faz isso).
 - **PowerShell:** `if ($?)` depois de um pipe olha o resultado do pipe, não do comando. E `$LASTEXITCODE` depois de `| Select-Object -First N` vem `-1` mesmo com o comando bem-sucedido (o pipe é cortado). Em scripts de git, **valide o estado final** (ex.: comparar `git rev-parse main` com `origin/main`).
 - **Cache do navegador com `python -m http.server`:** ele não manda `Cache-Control`, e o Chrome reaproveita `.js` antigos (na 12.5, `index.html` novo + `historico.js` velho = tela em branco). Use `scripts/servidor_frontend.py`, que responde com `no-store`. Se vir `X is not defined` do Alpine no console logo depois de uma mudança, suspeite de cache primeiro.
+- **Service Worker no desenvolvimento:** com a casca no cache, o navegador pode continuar mostrando a versão antiga mesmo com o `no-store` do servidor. Durante o desenvolvimento, no DevTools → **Application → Service workers**, marque **"Update on reload"** (a cada F5 a versão nova assume) ou use **"Unregister"** para remover o Service Worker; **Application → Storage → "Clear site data"** limpa também os caches. A API (outra origem) nunca passa pelo Service Worker.
 - **Mensagem de commit no PowerShell 5.1:** passar a mensagem com várias linhas direto (here-string em `git commit -F -`) falhou na 12.4. Grave a mensagem num arquivo **UTF-8 sem BOM** e use `git commit -F arquivo`. Atenção: `Out-File -Encoding utf8` e `Set-Content -Encoding utf8` do 5.1 gravam **com** BOM; use `[IO.File]::WriteAllText(caminho, texto, [Text.UTF8Encoding]::new($false))` ou crie o arquivo pelo editor.
 - **Edge/Chrome headless no Windows:** não abre janela com menos de ~500 px de largura (larguras de celular ficam para o teste manual) e cada captura precisa do próprio perfil (`--user-data-dir`), senão o perfil fica travado pela execução anterior.
 - **`requirements.txt` está em UTF-16.** Preserve a codificação ao editar (conversão para UTF-8 fica para o polimento).
