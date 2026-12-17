@@ -91,6 +91,10 @@
     categorizar: (id, subcategoriaId) =>
       post(`/lancamentos/${id}/categorizar`, { subcategoria_id: subcategoriaId }),
 
+    // Backup do banco (ADR-035): o botão dispara (202) e a tela acompanha pelo status
+    backupStatus: () => get('/backup/status'),
+    executarBackup: () => post('/backup/executar'),
+
     // Importação da fatura (ADRs 009, 010 e 031): multipart; mes/ano opcionais
     // (prioridade sobre o PDF); simular=true é a prévia, que não grava nada
     importarFatura: (arquivo, { mes, ano, simular = false } = {}) => {

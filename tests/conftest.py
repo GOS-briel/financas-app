@@ -12,12 +12,13 @@
 import io
 import os
 import tempfile
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 import main
+from app import backup
 from app.db import inicializar
 
 HOJE_FIXO = date(2026, 10, 22)
@@ -146,6 +147,67 @@ def importar(cliente_flask):
         )
 
     return enviar
+
+
+# ---------- Backup (ADR-035) ----------
+# Nenhum teste toca o cofre real do Windows, o Drive real, a pasta logs/ real nem as
+# variáveis de usuário reais: tudo isso é trocado, automaticamente, em TODOS os testes.
+
+class CofreFalso:
+    """Substituto do keyring, na memória."""
+
+    def __init__(self):
+        self.senhas = {}
+
+    def get_password(self, servico, usuario):
+        return self.senhas.get((servico, usuario))
+
+    def set_password(self, servico, usuario, senha):
+        self.senhas[(servico, usuario)] = senha
+
+
+@pytest.fixture(autouse=True)
+def backup_isolado(tmp_path, monkeypatch):
+    """Cofre falso, logs/ temporária e sem as variáveis FINANCAS_BACKUP_* da máquina."""
+    cofre = CofreFalso()
+    monkeypatch.setattr(backup, "keyring", cofre)
+    pasta_logs = tmp_path / "logs_do_teste"
+    monkeypatch.setattr(backup, "ARQUIVO_STATUS", pasta_logs / "backup-status.json")
+    monkeypatch.setattr(backup, "ARQUIVO_TRAVA", pasta_logs / "backup.lock")
+    monkeypatch.setattr(backup, "ARQUIVO_LOG", pasta_logs / "backup.log")
+    monkeypatch.delenv(backup.VAR_LOCAL, raising=False)
+    monkeypatch.delenv(backup.VAR_DRIVE, raising=False)
+    return cofre
+
+
+SENHA_DE_TESTE = "senha-de-teste-bem-longa-123"
+
+
+@pytest.fixture
+def config_backup(tmp_path, banco_temporario, backup_isolado):
+    """Configuração de backup 100% temporária (banco, pasta local e "Drive") com senha no cofre falso."""
+    backup_isolado.set_password(backup.SERVICO_COFRE, backup.USUARIO_COFRE, SENHA_DE_TESTE)
+    config = backup.Configuracao.do_ambiente()
+    config.banco = banco_temporario
+    config.local = tmp_path / "backups_local"
+    config.drive = tmp_path / "Meu Drive" / "financas-backups"
+    config.drive.parent.mkdir()
+    return config
+
+
+@pytest.fixture
+def relogio(monkeypatch):
+    """Relógio do backup controlável: relogio.agora = ..., relogio.avancar(segundos=...)."""
+
+    class Relogio:
+        agora = datetime(2026, 10, 22, 21, 0, 0).astimezone()
+
+        def avancar(self, **tempo):
+            self.agora = self.agora + timedelta(**tempo)
+
+    relogio = Relogio()
+    monkeypatch.setattr(backup, "_agora", lambda: relogio.agora)
+    return relogio
 
 
 def pytest_collection_modifyitems(items):

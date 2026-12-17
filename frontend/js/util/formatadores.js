@@ -27,6 +27,17 @@
       String(data.getDate()).padStart(2, '0'),
     ].join('-'),
 
+    // "2026-12-17T09:12:00-03:00" -> "hoje, 09:12" | "ontem, 21:03" | "15/12, 21:03" (fuso local)
+    quando: (iso, agora = new Date()) => {
+      const data = new Date(iso);
+      const hora = data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const ontem = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1);
+      const dia = window.formatar.dataIso(data);
+      if (dia === window.formatar.dataIso(agora)) return `hoje, ${hora}`;
+      if (dia === window.formatar.dataIso(ontem)) return `ontem, ${hora}`;
+      return `${window.formatar.dataCurta(dia)}, ${hora}`;
+    },
+
     // (11, 2026) -> "Novembro 2026". new Date(ano, mes - 1, 1) usa o fuso local.
     mes: (mes, ano) => {
       const nome = NOME_DO_MES.format(new Date(ano, mes - 1, 1));

@@ -385,6 +385,24 @@
         </li>
       </ul>
 
+      <!-- Backup do banco (ADR-035) -->
+      <section class="cartao config__backup" aria-labelledby="titulo-backup">
+        <h2 id="titulo-backup" class="config__titulo">Backup do banco</h2>
+        <p x-show="linhaBackup" x-text="linhaBackup"></p>
+        <p class="texto-secundario texto-pequeno" x-show="linhaCopia" x-text="linhaCopia"></p>
+        <p class="faixa-alerta" role="status" x-show="backup && backup.alerta">
+          <span x-text="backup && backup.mensagem"></span>
+          <span class="texto-pequeno" x-show="backup && backup.detalhe" x-text="backup && backup.detalhe"></span>
+        </p>
+        <p class="texto-secundario texto-pequeno" x-show="falhaLeituraBackup">
+          Não foi possível ler o estado do backup. O PC está ligado e o Finanças iniciado?
+        </p>
+        <button type="button" class="botao-primario" :disabled="fazendoBackup" @click="fazerBackup()"
+                x-text="fazendoBackup ? 'Fazendo backup…' : 'Fazer backup agora'">Fazer backup agora</button>
+        <p role="status" aria-live="polite" x-show="resultadoBackup" x-text="resultadoBackup"
+           :class="resultadoBackupErro ? 'erro-campo' : 'texto-secundario'"></p>
+      </section>
+
       <section class="cartao config__versao" aria-labelledby="titulo-versao">
         <h2 id="titulo-versao" class="config__titulo">Versão do app <span class="numero" x-text="versao"></span></h2>
         <template x-if="temVersaoNova">

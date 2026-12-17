@@ -84,6 +84,8 @@ Todas as respostas são JSON; erros vêm como `{"erro": "..."}`. Corpos aceitam 
 | DELETE | `/lancamentos/<id>` | Apaga definitivamente | 016 |
 | POST | `/lancamentos/<id>/categorizar` | Categoriza **e** ensina o app (ou descategoriza com `null`) | 017, 019, 020 |
 | GET | `/dashboard?mes=&ano=` | Visão do mês: hero (gasto vs orçamento), breakdown das 8 macro + "Sem categoria", últimos 3 lançamentos | 021, 022, 023 |
+| GET | `/backup/status` | Estado do backup para a tela de Configurações (sem caminhos nem dados) | 035 |
+| POST | `/backup/executar` | Começa um backup em segundo plano (202) ou recusa se já houver um (409) | 035 |
 
 ## CORS
 

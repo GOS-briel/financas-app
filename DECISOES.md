@@ -1963,3 +1963,115 @@ O app é PWA (ADR-033) e só era testado no PC, via `localhost`. Na 12.8b o iPho
 2. Servidor de produção sem debug é o mínimo para qualquer acesso fora do `localhost`.
 3. Iniciar e parar com conferências e recusas deixa pouco espaço para publicar algo por engano.
 4. Os limites (tampa, logon, suspensão, Tailscale) ficam escritos para que "o app não abre" tenha sempre uma explicação conhecida.
+
+---
+
+## ADR-035 — Backup do banco real: cópia automática, criptografada, no Drive e no PC, com teste de restauração
+
+**Data:** 2026-12-17 (decisões, implementação e validação)
+**Status:** Decidido
+
+### Contexto
+
+Desde a 12.8b (ADR-034) o banco oficial existe **só** no PC de casa. Perder o PC ou estragar o arquivo seria perder tudo. Objetivo: uma cópia automática, **criptografada**, guardada no Google Drive e no próprio PC, com **teste de restauração**. Relacionadas: ADR-034 (banco oficial em casa), ADR-033 (carimbo da casca), ADR-027 (o frontend exibe, não recalcula) e ADR-024 (testes e CI). Nenhum valor, loja, caminho pessoal, e-mail, endereço `.ts.net` ou nome do PC ou da rede consta nesta ADR (o repositório é público).
+
+### Decisões
+
+**A1 — Envio ao Drive pelo "Google Drive para computador" (modo Transmitir)**
+- O script só **copia o zip** para uma pasta dentro de "Meu Drive"; quem sobe para a nuvem é o programa do Google. O caminho vem da variável de usuário `FINANCAS_BACKUP_DRIVE` (nunca do código). Se "Meu Drive" existe e a pasta de backups não, ela é criada.
+- Se o Drive estiver indisponível (programa fechado, pasta ausente, disco cheio), a cópia **local é guardada** e a tela mostra o alerta **"Backup só local: Drive indisponível"**, com o motivo.
+- O script não sabe quando o upload termina. A prova de que a cópia chegou à nuvem é o F2 (baixar pelo navegador).
+
+**B1 — Zip com AES-256 (`pyzipper==0.4.0`)**
+- Abre no 7-Zip. Dentro do zip há um único arquivo, `financas.db`.
+
+**C1 — Senha no Gerenciador de Credenciais do Windows (`keyring==25.7.0`)**
+- `scripts/configurar_senha_backup.py` pede a senha **duas vezes, sem eco** (`getpass`), exige de **20 a 128 caracteres**, pede confirmação para trocar uma senha existente e lembra de anotar no papel.
+- A senha **nunca** passa por argumento, arquivo, variável de ambiente, log ou saída de teste. Quem a digita é o próprio usuário.
+- A cópia no **papel** é o que abre os zips fora deste PC. Trocar a senha não muda as cópias antigas.
+
+**D — Uma vez por dia, por tarefa agendada**
+- Tarefa `Financas - backup diario`, **21:00**, só com o usuário logado (o cofre do Windows só abre assim), sem administrador, limite de 10 min, sem duplicar execuções. Se o PC estiver suspenso no horário, roda **assim que possível**. Roda `scripts/fazer_backup.py` direto, sem depender de janela aberta nem do "Iniciar Finanças".
+- **Só gera cópia nova se o banco mudou** (comparando o SHA-256 da cópia consistente com o da última cópia guardada). Se não mudou, **reabre a última cópia com a senha do cofre e confere de novo**: isso prova, todo dia, que a cópia e a senha ainda funcionam. Se essa cópia não abrir, vira alerta (não se gera outra em silêncio).
+- Código de saída da tarefa: 0 feito, 1 falhou, 2 só local, 3 já havia outro backup rodando.
+
+**E1 — Retenção, no Drive e na pasta local**
+- Ficam: a cópia mais recente de cada um dos **últimos 30 dias com cópia** + a mais recente de cada um dos **últimos 12 meses**. Várias cópias no mesmo dia (backups manuais): fica só a última.
+- A limpeza roda **depois** de a cópia nova passar no teste F1, **nunca apaga a cópia mais recente**, só mexe em arquivos com o nome de cópia (`financas-AAAA-MM-DD-HHMMSS.zip`) e remove sobras `.parcial` com mais de 10 min.
+
+**F1 — Teste automático a cada cópia**
+- Destranca numa pasta temporária, roda `PRAGMA integrity_check`, compara a **contagem de linhas por tabela** com a do banco de origem (naquele instante) e apaga a pasta temporária. Se falhar, a cópia é descartada, o erro fica registrado e a cópia válida anterior segue intacta.
+
+**F2 — Restauração manual, a cada 3 meses**
+- O usuário baixa uma cópia **pelo navegador**, abre no 7-Zip com a senha do papel e confere. `docs/RESTAURAR.md` traz o passo a passo para iniciante.
+- `scripts/restaurar_backup.py` **só extrai** para uma pasta separada, roda o `integrity_check` e mostra as contagens ao lado das do banco atual (aberto só para leitura). Pede a senha **digitada** (a do papel, não a do cofre). **Recusa** a pasta do banco real, qualquer pasta dentro ou acima dela e qualquer pasta com arquivos. A troca do banco real é um passo **manual** do `RESTAURAR.md` (guardando o banco antigo).
+- **Próximo F2: até 17/03/2027**, aproveitando para conferir também a **renovação do certificado HTTPS** da ADR-034 (prevista para 08/03/2027). Ao fim de cada F2 se apaga o zip baixado e **todas** as pastas extraídas e se esvazia a Lixeira.
+
+**G1 — Em Configurações: estado e botão**
+- Linha **"Último backup: hoje, 09:12"** = última **verificação** que deu certo; com **"(sem mudanças)"** quando ela não gerou arquivo. Abaixo, **"Última cópia nova: …"**.
+- Botão **"Fazer backup agora"**: **sempre gera cópia nova**. Mostra "Fazendo backup…", depois "Backup feito" ou a mensagem de erro. Funciona pelo iPhone (o PC faz o backup).
+- A tela chama `POST /backup/executar` (responde 202, ou 409 se já houver um backup) e consulta `GET /backup/status` a cada ~1,5 s, **no máximo 60 s** ("O backup não respondeu; veja de novo em instantes").
+- **Alerta** (cor de alerta do app) **só** se a última tentativa falhou, se foi "só local" ou se faz mais de 3 dias sem tentativa.
+- O backend entrega o estado pronto (ADR-027). **O backend mudou nesta etapa** (duas rotas novas, que existem também quando o app roda pelo waitress da ADR-034). As rotas não devolvem caminhos nem dados.
+
+**H1 — Cópia local**
+- `D:\financas-dados\backups\` (fora do repositório), pela variável de usuário `FINANCAS_BACKUP_LOCAL`.
+
+**Robustez (como a cópia é feita)**
+- **API de backup do SQLite** (`Connection.backup`) com a origem aberta **só para leitura**: o app pode estar gravando e a cópia traz só o que já foi confirmado. O arquivo `.db` nunca é copiado "no braço".
+- **Escrita segura:** o zip é gravado como `.parcial` e só ganha o nome final depois de pronto e conferido, no PC e no Drive (que nunca sobe um arquivo pela metade com nome válido). A cópia no Drive é conferida pelo hash. O arquivo de status é gravado em temporário e trocado (`os.replace`), com nova tentativa se estiver em uso.
+- **Trava** (arquivo exclusivo) contra dois backups ao mesmo tempo. Fica abandonada, e é removida com registro no log, se tiver **mais de 10 min** ou se o **processo dono não existir mais** (no Windows, por API do sistema: `os.kill(pid, 0)` encerraria o processo).
+- Mensagens de erro claras (Drive ausente, senha não configurada, disco cheio, pasta não definida). Estado e log em `logs/` (fora do Git), com rotação, **sem valores nem descrições de lançamentos**.
+
+### Alternativas consideradas
+
+- **A2 — rclone:** mais um programa e mais uma credencial do Google no PC, só para um arquivo pequeno por dia. **Reabrir se** o Drive para computador der problema ou se houver outro destino (outra nuvem).
+- **A3 — Script Python com a API do Google (projeto no Google Cloud + OAuth):** exige criar projeto, configurar consentimento e guardar tokens que expiram ou são revogados. **Reabrir se** for preciso enviar de uma máquina sem o Drive para computador, ou confirmar o término do upload.
+- **B2 — `.7z`:** esconde os nomes e usa derivação de chave mais forte, mas exige biblioteca ou programa próprio e é menos simples de abrir em emergência. **Reabrir se** esconder os nomes ou ter chave mais forte passar a importar, ou se o `pyzipper` for abandonado.
+- **B3 — Criptografia própria em Python:** risco de erro de segurança e formato que só o app abre (sem 7-Zip na emergência). **Reabrir se** nenhum formato padrão atender.
+- **C2 — Digitar a senha a cada backup:** mais seguro, mas impede o backup automático e o botão no iPhone. É a **evolução** se um dia for preciso mais segurança (ex.: o PC deixar de ser só seu).
+- **Modo ESPELHAR no Drive** (o Drive mantém tudo também em disco): usaria espaço do PC (a unidade C: tem pouco livre) sem necessidade. Ficou o modo Transmitir. **Reabrir se** houver uma máquina com mais espaço.
+- **Também descartadas:**
+  - **D2** (backup só ao clicar em "Parar Finanças"): depende de lembrar.
+  - **E2** (só 30 cópias): não volta mais de um mês. **E3** (guardar todas): milhares de arquivos.
+  - **G2** (aviso só no log): a falha seria descoberta tarde demais.
+  - **H2** (só no Drive): restauração mais lenta e sem proteção se o Drive falhar.
+
+### Trade-offs aceitos
+
+- **Limite do zip AES:** o **nome do arquivo** (`financas.db`) e o **tamanho** aparecem **sem a senha**. A chave do zip é derivada com PBKDF2-HMAC-SHA1 e poucas iterações, bem mais fraca que a do `.7z`: quem obtiver o zip pode tentar adivinhar a senha offline. **A defesa é a senha longa** (mínimo de 20 caracteres, imposto pelo script).
+- **A senha no cofre do Windows** pode ser lida por quem estiver logado no PC com o seu usuário. A proteção é a conta do Windows, não o backup.
+- **A tarefa só roda com o usuário logado e o PC acordado:** se o PC passar o dia suspenso ou desligado, o backup espera. Perda possível: até um dia de lançamentos (o botão resolve na hora). Com a tampa fechada ou o PC suspenso, o botão também não responde (ADR-034).
+- **Dependência do Google:** do programa "Drive para computador" estar aberto e da conta. O upload é assíncrono e sem confirmação; só o F2 prova que a cópia chegou.
+- **Senha perdida = cópias perdidas.** O papel é o ponto único de falha (e a senha antiga continua necessária para cópias antigas).
+- **A retenção conta cópias, não dias corridos:** se o banco muda pouco, os "30 dias" duram mais. Cópias mais velhas que 12 meses são apagadas também do Drive (a lixeira do Drive as guarda por 30 dias).
+- **Dados em claro depois de abrir uma cópia:** o zip baixado e o banco extraído têm tudo sem proteção; por isso o F2 manda apagá-los e esvaziar a Lixeira.
+- O alerta usa a cor de alerta do app (hoje amarela; fica laranja na 12.10a).
+
+### Reabrir se
+
+- Troca de PC, de sistema ou de conta do Windows.
+- O "Drive para computador" mudar de modo, sair do ar ou o espaço do Google acabar.
+- O alerta de falha aparecer repetidas vezes, ou o **F2 de alguma rodada falhar** (senha do papel não abre, contagens diferentes, passo faltando no `RESTAURAR.md`).
+- **Até 17/03/2027:** o próximo F2, junto da conferência de que o **certificado HTTPS** (ADR-034, renovação prevista para 08/03/2027) renovou sozinho.
+- Passar a existir mais de um usuário ou máquina (ver C2) ou o PC deixar de ser só do Gabriel.
+- Hospedagem ou deploy (12.9): o banco deixa de ser local e o backup muda de forma (ADR-034).
+- Precisar esconder os nomes dos arquivos ou de uma chave mais forte (B2).
+
+### Validação
+
+- **pytest completo:** **536 passaram, 0 ignorados** (E2E com a fatura de teste rodando), cobertura **98,5%**; `backend/app/backup.py` com 98% (só o ramo de verificação de processo para Linux, que o CI exercita).
+- **Cobertura dos testes:** zip que abre com a senha e não abre com outra; conteúdo não aparece em claro; banco de origem inalterado e cópia consistente com outra conexão escrevendo; teste F1 reprovando banco corrompido, contagem diferente e senha errada (a cópia válida anterior é preservada); sem mudanças, mudança, manual e várias no mesmo dia; retenção (30 + 12 meses, mais recente protegida, `.parcial`, nomes estranhos); trava (processo vivo e morto, mais de 10 min, corrida); status atômico; Drive ausente, não definido e disco cheio (local e Drive); `.parcial` nunca com nome válido; senha ausente, cofre quebrado e erro inesperado; **a senha nunca aparece em log, status nem saída**; rotas (202, 409, erros) e **o mesmo por um servidor waitress de verdade**; scripts de senha, backup e restauração (que recusa a pasta do banco real e pastas com arquivos).
+- **Isolamento:** em **todos** os testes o cofre é falso, `logs/` é temporária e as variáveis `FINANCAS_BACKUP_*` somem. Nenhum teste toca o banco real, o Drive real ou o cofre real. O CI (Linux) não tem cofre.
+- **Navegador (Chrome headless, banco demo, Drive e cofre falsos):** backup normal, só local (alerta), senha ausente (erro), recuperação, reabrir a tela e limite de 60 s. Console sem erros do app.
+- **Primeiro backup real (2026-12-17):** zip de 8799 bytes, igual no PC e no Drive; SHA-256 do banco **idêntico antes e depois**; nenhuma sobra temporária; log sem dados.
+- **F2 (2026-12-17, feito pelo Gabriel):** cópia **baixada do Drive pelo navegador**; o 7-Zip abriu com a **senha do papel**; `restaurar_backup.py`: `integrity_check` ok e contagens **iguais** nos dois lados (aprendizados 22, categorias_macro 8, lancamentos 244, subcategorias 15, tetos 0). Zip baixado, banco extraído e pastas apagados, e a Lixeira esvaziada.
+- **Tarefa agendada** criada e conferida (estado "Pronta", próximo disparo 21:00). O primeiro disparo noturno é conferido depois, fora do commit.
+- **Próximo F2:** até **17/03/2027** (junto da renovação do certificado da ADR-034, prevista para 08/03/2027).
+
+### Justificativa
+
+1. O banco oficial não pode depender de um único arquivo num único PC; a cópia local protege de erro, e a do Drive, de perder o PC.
+2. Um backup que nunca foi aberto não é backup: o F1 confere cada cópia e o F2 prova o caminho completo, com a senha do papel.
+3. O Drive para computador evita credenciais e programas extras; a limitação (upload sem confirmação) é coberta pelo F2.
+4. Os limites (zip AES, senha, tarefa só com logon, dependência do Google) ficam escritos para que cada alerta ou falha tenha uma explicação conhecida.

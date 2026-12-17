@@ -8,6 +8,7 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from app import backup
 from app.db import categorias, dashboard, inicializar, lancamentos, tetos
 from app.fatura.leitor import (
     extrair_lancamentos,
@@ -490,6 +491,23 @@ def obter_dashboard():
     except ValueError as erro:
         return jsonify({"erro": str(erro)}), 400
     return jsonify(dashboard.montar_dashboard(mes, ano, date.today()))
+
+
+@app.route("/backup/status")
+def status_do_backup():
+    """Estado do backup para a tela de Configurações (ADR-035). Não devolve caminhos nem dados."""
+    return jsonify(backup.status_para_tela(backup.Configuracao.do_ambiente()))
+
+
+@app.route("/backup/executar", methods=["POST"])
+def executar_backup():
+    """Botão "Fazer backup agora": começa em segundo plano e responde na hora (202).
+    A tela acompanha por GET /backup/status. 409 se já houver um backup rodando."""
+    try:
+        backup.iniciar_em_segundo_plano(backup.Configuracao.do_ambiente(), forcar=True)
+    except backup.BackupEmAndamento as erro:
+        return jsonify({"erro": str(erro)}), 409
+    return jsonify({"estado": "em_andamento"}), 202
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ backend/
   main.py               rotas Flask, validação, CORS (ADR-025); roda em debug (desenvolvimento)
   servir.py             API do uso diário: waitress em 127.0.0.1:5000, sem debug
   app/registro.py       log dos servidores: só horário, método, rota e código, com rotação
+  app/backup.py         backup do banco: cópia SQLite, zip AES-256, teste F1, retenção, trava, status (ADR-035)
   app/fatura/leitor.py  parser da fatura Bradesco (pdfplumber)
   app/db/               SQL puro, um arquivo por recurso (ADR-004)
 frontend/
@@ -40,6 +41,10 @@ scripts/carimbar_casca.py   registra versão + hash da casca em tests/casca_vers
 scripts/gerar_icones.py     gera os ícones provisórios (só Pillow)
 scripts/iniciar_financas.ps1  sobe os servidores e liga o Tailscale Serve (uso diário)
 scripts/parar_financas.ps1    desliga o Serve e encerra só os processos do app
+scripts/fazer_backup.py       backup do banco (a tarefa agendada roda este; --forcar = como o botão)
+scripts/configurar_senha_backup.py  guarda a senha do backup no cofre do Windows (você roda; pede 2x, sem eco)
+scripts/restaurar_backup.py   abre uma cópia numa pasta separada e confere (nunca escreve no banco real)
+docs/RESTAURAR.md       passo a passo, para iniciante, de restauração e do teste a cada 3 meses
 tests/                  unit / integration / e2e (pytest, ADR-024)
 .github/workflows/tests.yml  CI: pytest + cobertura a cada push (ADR-024)
 pyproject.toml          configuração do pytest e da cobertura
@@ -85,6 +90,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\parar_financas.ps1
 - Com o app ligado, `localhost:5500` usa o banco real. Para desenvolver ou testar, **pare o app antes** e suba o demo.
 - Logs em `logs/` (fora do Git).
 
+### Backup do banco (ADR-035)
+
+- Tarefa agendada diária (só com o usuário logado, pelo cofre do Windows) roda `scripts\fazer_backup.py`; o botão "Fazer backup agora" (Configurações) chama `POST /backup/executar`. O backup **não depende** do "Iniciar Finanças" nem de janela aberta; só o botão precisa do app no ar.
+- Os caminhos vêm das variáveis de **usuário** `FINANCAS_BACKUP_LOCAL` e `FINANCAS_BACKUP_DRIVE` (nunca no código). Depois de mudá-las, **Parar e Iniciar** o app (o servidor só lê o ambiente ao subir).
+- A senha mora só no Gerenciador de Credenciais (`keyring`); quem a grava é o `scripts\configurar_senha_backup.py`, rodado pelo próprio usuário. **Nunca** em argumento, arquivo, variável, log ou saída de teste. A cópia da senha no papel é o que abre os zips fora deste PC.
+- Estado em `logs/backup-status.json`, trava em `logs/backup.lock`, log em `logs/backup.log` (fora do Git, sem valores nem descrições).
+- **Rodar `fazer_backup.py` ou o botão é rodar contra o banco real** (só leitura, pela API de backup do SQLite): pergunte antes.
+
 ## Como cada etapa funciona
 
 O trabalho é dividido em etapas numeradas (ex.: 12.4). Cada etapa tem duas fases:
@@ -127,6 +140,9 @@ Se, no meio do caminho, aparecer algo que mude uma decisão do briefing, **pare 
 - **Service Worker no desenvolvimento:** com a casca no cache, o navegador pode continuar mostrando a versão antiga mesmo com o `no-store` do servidor. Durante o desenvolvimento, no DevTools → **Application → Service workers**, marque **"Update on reload"** (a cada F5 a versão nova assume) ou use **"Unregister"** para remover o Service Worker; **Application → Storage → "Clear site data"** limpa também os caches. A API (outra origem) nunca passa pelo Service Worker.
 - **Mensagem de commit no PowerShell 5.1:** passar a mensagem com várias linhas direto (here-string em `git commit -F -`) falhou na 12.4. Grave a mensagem num arquivo **UTF-8 sem BOM** e use `git commit -F arquivo`. Atenção: `Out-File -Encoding utf8` e `Set-Content -Encoding utf8` do 5.1 gravam **com** BOM; use `[IO.File]::WriteAllText(caminho, texto, [Text.UTF8Encoding]::new($false))` ou crie o arquivo pelo editor.
 - **Edge/Chrome headless no Windows:** não abre janela com menos de ~500 px de largura (larguras de celular ficam para o teste manual) e cada captura precisa do próprio perfil (`--user-data-dir`), senão o perfil fica travado pela execução anterior.
+- **Testes do backup nunca tocam o mundo real:** o `conftest.py` troca, em TODOS os testes (autouse), o `keyring` por um cofre falso, `logs/` por uma pasta temporária e apaga `FINANCAS_BACKUP_*`. Não desfaça isso. O CI (Linux) não tem cofre.
+- **`os.kill(pid, 0)` no Windows ENCERRA o processo.** Para saber se um processo existe use `backup.processo_existe` (API do Windows).
+- **`requirements.txt` com marcadores de plataforma** (`pywin32-ctypes` só `win32`; `SecretStorage` e `jeepney` só `linux`): o CI é Linux e o PC é Windows. Fixe tudo com `==` e mantenha o UTF-16.
 - **`requirements.txt` está em UTF-16.** Preserve a codificação ao editar (conversão para UTF-8 fica para o polimento).
 - **Datas ISO no JavaScript:** `new Date("2026-11-03")` é UTC e mostra o dia anterior no fuso de Brasília. Use `formatar.dataCurta` ou monte com `new Date(ano, mes - 1, dia)`.
 - **Alpine via CDN se inicializa sozinho.** Não chamar `Alpine.start()`; registrar store e telas no evento `alpine:init`, com o script do Alpine por último (ADR-026).
