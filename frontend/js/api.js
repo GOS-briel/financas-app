@@ -3,8 +3,11 @@
 // Script comum (não módulo ES): sem build, é o jeito de `api` ficar global —
 // inclusive no console do navegador (await api.categorias()).
 (function () {
-  // Futuro: variável de ambiente/config quando o backend for hospedado
-  const BASE_URL = 'http://127.0.0.1:5000';
+  // A base sai do endereço em que a página foi aberta (12.8b):
+  // - no próprio PC (localhost/127.0.0.1): a API direto na porta 5000;
+  // - em qualquer outro endereço (Tailscale Serve): "/api", na mesma origem.
+  const NO_PROPRIO_PC = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  const BASE_URL = NO_PROPRIO_PC ? 'http://127.0.0.1:5000' : '/api';
 
   async function requisitar(metodo, caminho, corpo) {
     const opcoes = { method: metodo, headers: {} };

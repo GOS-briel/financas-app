@@ -175,7 +175,7 @@ document.addEventListener('alpine:init', () => {
       console.error('[financas]', erro);
       // fetch lança TypeError quando não alcança o servidor (backend desligado, CORS)
       this.erroApi = erro instanceof TypeError
-        ? 'Não foi possível conectar à API. O backend está rodando em 127.0.0.1:5000?'
+        ? 'Não foi possível conectar à API. O PC está ligado e o Finanças iniciado?'
         : erro.message;
     },
   });

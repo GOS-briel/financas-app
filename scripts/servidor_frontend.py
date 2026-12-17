@@ -3,6 +3,7 @@ Servidor do frontend para DESENVOLVIMENTO, sem cache.
 
     python scripts/servidor_frontend.py              # porta 5500
     python scripts/servidor_frontend.py --porta 8000
+    python scripts/servidor_frontend.py --log logs/frontend.log   # uso diário
 
 POR QUE NÃO "python -m http.server"
 O http.server não manda Cache-Control. Sem ele, o navegador aplica cache
@@ -29,7 +30,12 @@ import socket
 import sys
 from pathlib import Path
 
-PASTA_FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ / "backend"))
+
+from app import registro  # noqa: E402  (precisa do backend no sys.path)
+
+PASTA_FRONTEND = RAIZ / "frontend"
 
 
 class SemCache(http.server.SimpleHTTPRequestHandler):
@@ -38,6 +44,36 @@ class SemCache(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    # Com --log (uso diário, sem janela): só horário, método, rota e código.
+    # Sem --log, o registro normal no terminal.
+    diario = None
+
+    def log_request(self, code="-", size="-"):
+        if self.diario is None:
+            return super().log_request(code, size)
+        registro.pedido(self.diario, getattr(self, "command", None) or "-",
+                        getattr(self, "path", "-"), int(code) if code != "-" else code)
+
+    def log_message(self, format, *args):
+        if self.diario is None:  # sem janela não há stderr onde escrever
+            super().log_message(format, *args)
+
+
+class Servidor(http.server.ThreadingHTTPServer):
+    """ThreadingHTTPServer com fila de conexões maior.
+
+    O padrão do Python é 5. Pelo Tailscale Serve, o navegador pede dezenas de
+    arquivos de uma vez e o excedente voltava como 502 (12.8b).
+    """
+
+    request_queue_size = 128
+    diario = None
+
+    def handle_error(self, request, client_address):
+        if self.diario is None:
+            return super().handle_error(request, client_address)
+        self.diario.error("falha ao atender um pedido", exc_info=True)
 
 
 def porta_ocupada(porta: int) -> bool:
@@ -50,13 +86,20 @@ def porta_ocupada(porta: int) -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve o frontend sem cache (desenvolvimento)")
     parser.add_argument("--porta", type=int, default=5500, help="porta (padrão: 5500)")
-    porta = parser.parse_args().porta
+    parser.add_argument("--log", type=Path, help="arquivo de log (uso diário, sem janela)")
+    args = parser.parse_args()
+    porta = args.porta
     if porta_ocupada(porta):
         sys.exit(f"Já existe um servidor na porta {porta}. Pare-o antes, ou use --porta.")
 
-    handler = functools.partial(SemCache, directory=str(PASTA_FRONTEND))
-    servidor = http.server.ThreadingHTTPServer(("127.0.0.1", porta), handler)
+    logger = registro.abrir("financas.frontend", args.log) if args.log else None
+    classe = type("SemCacheDoUso", (SemCache,), {"diario": logger}) if logger else SemCache
+    handler = functools.partial(classe, directory=str(PASTA_FRONTEND))
+    servidor = Servidor(("127.0.0.1", porta), handler)
+    servidor.diario = logger
     print(f"Frontend (sem cache) em http://localhost:{porta} — Ctrl+C para parar.")
+    if logger:
+        logger.info("frontend iniciado em 127.0.0.1:%s", porta)
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:

@@ -48,3 +48,6 @@ faturas/
 
 # Marcador de retomada: notas locais de sessao (nao publicar)
 RETOMADA.md
+
+# Logs dos servidores (locais)
+logs/

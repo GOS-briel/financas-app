@@ -1868,3 +1868,98 @@ Barra do sistema preta e abertura branca são provisórias. Na 12.10 entra o **m
 - Decisões reabertas viram ADR-NNN-v2 com link pra versão anterior.
 - Status possíveis: Proposto, Decidido, Substituído por ADR-XXX, Obsoleto, Adiado.
 - Toda decisão nova entra no final, com data e número incremental.
+
+---
+
+## ADR-034 — Acesso pelo iPhone: Tailscale Serve privado, endereço único, servidores automáticos e banco oficial em casa
+
+**Data:** 2026-12-17 (decisões e implementação, 12.8b)
+**Status:** Decidido
+
+### Contexto
+
+O app é PWA (ADR-033) e só era testado no PC, via `localhost`. Na 12.8b o iPhone passa a alcançar o app no PC de casa, sem expor nada à internet. O PC de casa guarda o **banco oficial**; o do trabalho fica só com o demo. Relacionadas: ADR-025 (CORS, que não mudou), ADR-033 (PWA e Service Worker) e ADR-026-v2 (bibliotecas locais do frontend). Nenhum valor, loja, endereço `.ts.net`, nome da rede ou nome do PC consta nesta ADR (o repositório é público).
+
+### Decisões
+
+**A — Acesso: Tailscale Serve, privado**
+- PC e iPhone na mesma rede Tailscale, com MagicDNS e HTTPS (Let's Encrypt, renovação automática: a observar).
+- Só o **Serve**. **Funnel é proibido**: deixaria o app público. O "Iniciar" confere que não há Funnel e desliga o Serve em qualquer falha.
+- Backend e servidor do frontend ouvem **só em `127.0.0.1`**. Nunca `0.0.0.0`.
+- Chave do PC **sem expiração** (senão o app cairia sozinho); a do iPhone expira normalmente. Se o PC for roubado ou trocado, **removê-lo no painel do Tailscale**. A conta do Tailscale deve ter **verificação em duas etapas**.
+
+**B — Um endereço só, com `/` e `/api`**
+- `/` → frontend (porta 5500) e `/api` → API (porta 5000). O Serve **remove o prefixo `/api`** antes de repassar: o backend e o CORS (ADR-025) não mudaram.
+- O `api.js` escolhe a base pelo endereço em que a página foi aberta: no próprio PC (`localhost`/`127.0.0.1`), a API direto na porta 5000; em qualquer outro endereço, `/api` na mesma origem. O Service Worker não intercepta `/api` (fora do `PRE_CACHE`, ADR-033).
+- Frontend servido pelo `servidor_frontend.py`, com a fila de conexões aumentada de 5 para 128: com a padrão, rajadas pelo Serve geravam **502**.
+
+**C — Servidor de produção (waitress), sem debug**
+- `backend/servir.py` roda a API com **waitress** (versão fixa, `requirements.txt`) em `127.0.0.1:5000`, num processo só. O `main.py` continua para desenvolvimento.
+- Motivo: o debug do Flask expõe um console que **executa código**; com acesso pelo Tailscale, só servidor de produção. O recarregador do debug também criava um processo extra e atrapalhava o "Parar".
+- **Nesta máquina, nunca rodar `python backend/main.py` com o Serve ativo.**
+
+**D — Servidores automáticos e atalhos**
+- Tarefa agendada no **logon** (30 s depois, sem administrador) que roda o `iniciar_financas.ps1`.
+- Atalhos na área de trabalho: "Iniciar Finanças" e "Parar Finanças". O "Iniciar" sobe API e frontend sem janela, espera ambos responderem, espera o Tailscale conectar e SÓ ENTÃO cria as duas regras do Serve, conferindo-as. **Recusa** subir se uma porta estiver ocupada por outro programa (e desliga o Serve). O "Parar" desliga o Serve primeiro e encerra só os processos do app, pelo caminho completo do script.
+- Os `.ps1` rodam com `-ExecutionPolicy Bypass` **só na chamada**: a política do sistema não muda. Só caminhos relativos; nada com nome de usuário no repositório.
+- **Logs** em `logs/` (fora do Git), com rotação (1 MB e 3 cópias; 200 KB no iniciar/parar) e **sem valores nem descrições**: só horário, método, rota e código de resposta.
+
+**E — Energia**
+- Na tomada: suspender após **4 h** sem uso e **nunca hibernar**. Na bateria: suspensão em 4 h e hibernação em 3 h.
+- **Tampa fechada suspende (decisão mantida): com a tampa fechada, o app fica fora do ar.** Com o PC suspenso, o app não responde (suspensão S3); ao acordar, o Tailscale e os servidores voltam sozinhos (verificado após suspensões e reinícios).
+
+**F — Dados**
+- O `financas.db` de casa é o **banco oficial**; na máquina do trabalho, só o demo. `http://localhost:5500` no PC de casa usa o banco real enquanto o app estiver ligado: parar antes de desenvolver.
+- Faturas em `D:\financas-dados\faturas\` (fora do projeto), com a fatura de teste protegida em `_teste_nao_mexer\`, apontada pela variável de usuário `FATURA_PDF_PATH`.
+- Testes e experimentos nunca gravam no banco real (banco temporário ou demo).
+
+### Alternativas descartadas
+
+- **A — Wi-Fi local, sem Tailscale:** sem HTTPS, o app não é instalável no iPhone.
+- **C — Hospedagem na nuvem:** exige autenticação própria e leva os dados para fora de casa.
+- **Dois endereços (porta 8443 para a API):** exigiria mudar o CORS do backend.
+- **Headscale e WireGuard puro:** mais trabalho sem ganho para uso pessoal.
+- **Serve entregando a pasta do frontend:** exige administrador e não manda `no-store`; ficou o `servidor_frontend.py`.
+- **Tarefa no boot (sem logon):** exigiria senha ou privilégio; o logon basta, com o limite listado em "Trade-offs aceitos".
+
+### Trade-offs aceitos
+
+- O app só funciona com o **PC de casa ligado, acordado e com a tampa aberta**.
+- Se o **Windows reiniciar sozinho, o app fica fora do ar até o usuário entrar** no PC (a tarefa roda no logon).
+- **Dependência do Tailscale** (uma empresa) para o acesso.
+- O **nome do PC fica no registro público de certificados** (Certificate Transparency), por isso o nome é neutro.
+- **Chave do PC sem expiração:** se o PC for roubado, a remoção é manual, no painel do Tailscale.
+
+### Reabrir se
+
+- **Perto de 08/03/2027:** conferir se o certificado HTTPS renovou sozinho.
+- **Hospedagem ou deploy (12.9):** autenticação, CORS (ADR-025) e esta ADR voltam à mesa.
+- **Offline completo (A3 + A4):** ligar à seção "Alternativa avaliada" da ADR-033.
+- **Troca de PC ou de sistema.**
+- **O teste no Android (12.8b2)** mostrar diferenças.
+
+### Impacto em outras etapas
+
+- **13.1 (testes de frontend, máquina do trabalho):** hoje troca o endereço da API numa cópia temporária do frontend; precisa se adaptar à escolha da base no `api.js`.
+- **Backup:** o banco oficial existe só nesta máquina; etapa curta de backup (automático, criptografado, Google Drive, com teste de restauração) logo após a 12.8b.
+
+### Validação
+
+- **pytest completo:** **430 passaram, 0 ignorados** (E2E com a fatura de teste rodando), cobertura **98,5%** (mínimo 80%).
+- **Testes headless** (Playwright, fora do repositório): pelo endereço do Serve, o app usa `/api` e o Service Worker não intercepta; no `localhost`, usa a porta 5000; POST, PUT e DELETE no demo passam pelo Serve (201, 200 e 204). Rajada de 75 pedidos simultâneos: 23 falhas 502 com a fila padrão e **0 com a fila 128**.
+- **Servidores e energia:** iniciar e parar testados; porta ocupada por outro programa recusada pelo "Iniciar" (e o "Parar" não a encerra); a tarefa do logon subiu os servidores depois de reinícios; os servidores sobreviveram a várias suspensões.
+- **iPhone, com o demo:** primeira carga no 4G em 2,2 a 3,2 s; instalação na Tela de Início (ícone e nome), tela cheia, foco e teclado numérico no valor, máscara de valor, seletor compacto, modo avião (a casca abre e mostra o erro), PC suspenso e acordado, e aviso de versão nova: OK. Depois, com o banco real, o Dashboard abriu **só em leitura** (o banco real não foi alterado).
+
+### Pendências (sem mudança de código nesta etapa)
+
+1. **Teclado esconde botões** na tela de Registrar (dá para rolar com o teclado aberto).
+2. **Detecção lenta de queda** com o app já aberto em segundo plano: o `fetch` não tem tempo limite. **Tratar na 12.10a.**
+3. **Demora no primeiro registro, não reproduzida:** o Salvar não tem limite de tempo nem retorno de "salvando". **Tratar na 12.10a**, junto com o esqueleto de carregamento.
+   As pendências 2 e 3 se resolvem com um **tempo máximo de espera no `api.js`** e o retorno de **"Salvando…"**.
+
+### Justificativa
+
+1. Só o Serve mantém o app privado, e um endereço único evita mexer no backend.
+2. Servidor de produção sem debug é o mínimo para qualquer acesso fora do `localhost`.
+3. Iniciar e parar com conferências e recusas deixa pouco espaço para publicar algo por engano.
+4. Os limites (tampa, logon, suspensão, Tailscale) ficam escritos para que "o app não abre" tenha sempre uma explicação conhecida.

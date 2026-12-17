@@ -14,7 +14,9 @@ App de controle financeiro pessoal (PWA): registrar um gasto em menos de 10 segu
 
 ```
 backend/
-  main.py               rotas Flask, validação, CORS (ADR-025)
+  main.py               rotas Flask, validação, CORS (ADR-025); roda em debug (desenvolvimento)
+  servir.py             API do uso diário: waitress em 127.0.0.1:5000, sem debug
+  app/registro.py       log dos servidores: só horário, método, rota e código, com rotação
   app/fatura/leitor.py  parser da fatura Bradesco (pdfplumber)
   app/db/               SQL puro, um arquivo por recurso (ADR-004)
 frontend/
@@ -36,6 +38,8 @@ scripts/demo_dashboard.py   API com banco fictício para testes visuais
 scripts/servidor_frontend.py  serve frontend/ sem cache (desenvolvimento)
 scripts/carimbar_casca.py   registra versão + hash da casca em tests/casca_versao.json
 scripts/gerar_icones.py     gera os ícones provisórios (só Pillow)
+scripts/iniciar_financas.ps1  sobe os servidores e liga o Tailscale Serve (uso diário)
+scripts/parar_financas.ps1    desliga o Serve e encerra só os processos do app
 tests/                  unit / integration / e2e (pytest, ADR-024)
 .github/workflows/tests.yml  CI: pytest + cobertura a cada push (ADR-024)
 pyproject.toml          configuração do pytest e da cobertura
@@ -58,7 +62,7 @@ python backend/main.py
 python scripts/servidor_frontend.py
 
 # Backend de DEMONSTRAÇÃO, com dados fictícios (no lugar do backend normal)
-# Pare o backend normal antes: o frontend sempre chama a porta 5000 (BASE_URL do api.js).
+# Pare o backend normal antes: aberto em localhost, o frontend chama a porta 5000 (api.js).
 # O --porta N só serve para validação headless com uma cópia do frontend apontando para N.
 python scripts/demo_dashboard.py
 
@@ -67,6 +71,19 @@ python -m pytest -q
 ```
 
 Os testes E2E com a fatura real só rodam se a variável de ambiente `FATURA_PDF_PATH` estiver definida; sem ela, são pulados (é assim no CI).
+
+## Uso diário (máquina de casa)
+
+- Os servidores sobem no logon (Agendador de Tarefas) e pelos atalhos **Iniciar Finanças** e **Parar Finanças**. Pela linha de comando:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\iniciar_financas.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\parar_financas.ps1
+```
+
+- O **banco oficial** (`financas.db`) existe só na máquina de casa; nas outras, só o demo.
+- Com o app ligado, `localhost:5500` usa o banco real. Para desenvolver ou testar, **pare o app antes** e suba o demo.
+- Logs em `logs/` (fora do Git).
 
 ## Como cada etapa funciona
 
@@ -98,9 +115,12 @@ Se, no meio do caminho, aparecer algo que mude uma decisão do briefing, **pare 
 - **ADRs são a fonte do "porquê".** Respeite as decisões registradas. Para mudar uma, crie `ADR-NNN-v2` com link para a anterior.
 - **Testes mais abrangentes que o briefing** quando fizer sentido; decisões pequenas viram comentário no código, não ADR.
 - **Desligue os servidores que você subir** antes de entregar o roteiro de teste.
+- **Na máquina de casa, nunca rodar `python backend/main.py` com o Tailscale Serve ativo** (`tailscale serve status`): o modo debug, com o console que executa código, ficaria acessível pela rede Tailscale.
 
 ## Armadilhas conhecidas
 
+- **Mensagem de commit em arquivo:** depois de gravar o arquivo da mensagem, **CONFERIR o conteúdo** antes do `git commit -F` (na 12.8a o commit leu a mensagem antiga).
+- **`.ps1` com acentos:** o PowerShell 5.1 só lê direito com BOM (um teste cobra).
 - **Windows + Flask:** o Flask sobe numa porta já ocupada sem acusar erro, e as requisições vão para o outro processo. Confira a porta antes (o `demo_dashboard.py` já faz isso).
 - **PowerShell:** `if ($?)` depois de um pipe olha o resultado do pipe, não do comando. E `$LASTEXITCODE` depois de `| Select-Object -First N` vem `-1` mesmo com o comando bem-sucedido (o pipe é cortado). Em scripts de git, **valide o estado final** (ex.: comparar `git rev-parse main` com `origin/main`).
 - **Cache do navegador com `python -m http.server`:** ele não manda `Cache-Control`, e o Chrome reaproveita `.js` antigos (na 12.5, `index.html` novo + `historico.js` velho = tela em branco). Use `scripts/servidor_frontend.py`, que responde com `no-store`. Se vir `X is not defined` do Alpine no console logo depois de uma mudança, suspeite de cache primeiro.

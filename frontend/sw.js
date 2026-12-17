@@ -1,8 +1,9 @@
 // Service Worker da casca do app (ADR-033).
 //
 // - Guarda SÓ os arquivos do app (PRE_CACHE): cache primeiro, rede se faltar.
-// - NUNCA intercepta a API (outra origem: 127.0.0.1:5000) nem nada fora do
-//   PRE_CACHE: essas requisições não passam pelo respondWith e vão direto à rede.
+// - NUNCA intercepta a API (no PC, outra origem: 127.0.0.1:5000; fora dele, /api
+//   na mesma origem, que não está no PRE_CACHE) nem nada fora do PRE_CACHE:
+//   essas requisições não passam pelo respondWith e vão direto à rede.
 //   Sem rede, cada tela mostra o estado de erro que já existe ("Tentar de novo").
 // - Versão nova fica ESPERANDO (sem skipWaiting automático) até o usuário tocar
 //   em "Atualizar" (mensagem ATIVAR) ou fechar o app por completo.
@@ -12,7 +13,7 @@
 
 // Carimbo: AAAA.MM.DD-N (data da mudança e um contador no dia). É o número que
 // aparece em Configurações; este arquivo é a única fonte dele.
-const VERSAO_CACHE = '2026.11.25-1';
+const VERSAO_CACHE = '2026.12.08-2';
 
 const PREFIXO_CACHE = 'financas-casca-';
 const NOME_CACHE = PREFIXO_CACHE + VERSAO_CACHE;
