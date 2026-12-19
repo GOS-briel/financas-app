@@ -46,7 +46,9 @@ scripts/configurar_senha_backup.py  guarda a senha do backup no cofre do Windows
 scripts/restaurar_backup.py   abre uma cópia numa pasta separada e confere (nunca escreve no banco real)
 docs/RESTAURAR.md       passo a passo, para iniciante, de restauração e do teste a cada 3 meses
 tests/                  unit / integration / e2e (pytest, ADR-024)
-.github/workflows/tests.yml  CI: pytest + cobertura a cada push (ADR-024)
+tests/telas/            testes de tela com Playwright e o demo (ADR-036); rodam só com -m telas
+.github/workflows/tests.yml  CI a cada push: "testes" (pytest + cobertura, ADR-024) e "telas"
+                        (Chromium + WebKit, ADR-036); a main só avança com os dois verdes
 pyproject.toml          configuração do pytest e da cobertura
 requirements.txt        dependências de produção (UTF-16, ver armadilhas)
 requirements-dev.txt    + ferramentas de teste
@@ -69,10 +71,12 @@ python scripts/servidor_frontend.py
 # Backend de DEMONSTRAÇÃO, com dados fictícios (no lugar do backend normal)
 # Pare o backend normal antes: aberto em localhost, o frontend chama a porta 5000 (api.js).
 # O --porta N só serve para validação headless com uma cópia do frontend apontando para N.
+# O backup do demo é SEMPRE isolado (cofre falso, pastas temporárias): nunca o real (ADR-036).
 python scripts/demo_dashboard.py
 
 # Testes (dependências de teste uma vez: pip install -r requirements-dev.txt)
-python -m pytest -q
+python -m pytest -q          # backend (não roda os de tela)
+python -m pytest -m telas    # testes de tela: no PC usam o Edge instalado, portas 8000 ou 5500 livres
 ```
 
 Os testes E2E com a fatura real só rodam se a variável de ambiente `FATURA_PDF_PATH` estiver definida; sem ela, são pulados (é assim no CI).
@@ -147,7 +151,7 @@ Se, no meio do caminho, aparecer algo que mude uma decisão do briefing, **pare 
 - **Datas ISO no JavaScript:** `new Date("2026-11-03")` é UTC e mostra o dia anterior no fuso de Brasília. Use `formatar.dataCurta` ou monte com `new Date(ano, mes - 1, dia)`.
 - **Alpine via CDN se inicializa sozinho.** Não chamar `Alpine.start()`; registrar store e telas no evento `alpine:init`, com o script do Alpine por último (ADR-026).
 - **Competência da fatura = mês do VENCIMENTO** (ADR-009), não da compra. A fatura que vence em 10/10 tem compras de setembro e conta em outubro.
-- **`gh` não está instalado** nas máquinas. Para acompanhar o CI, use a API pública do GitHub (o repositório é público).
+- **`gh` não está instalado no notebook do trabalho** (sem administrador; na máquina de casa ele será instalado). Para acompanhar o CI, use a API pública do GitHub (o repositório é público): estado dos trabalhos em `actions/runs?head_sha=<sha>` e, nas falhas, as **anotações** do trabalho (`check-runs/<id>/annotations`). O log completo exige login: se as anotações não bastarem, peça ao Gabriel para copiar o trecho do navegador. Sem login, a API aceita **60 consultas por hora**: consulte a cada poucos minutos, não a cada 30 s. Os testes de tela já transformam cada falha numa anotação `::error` no GitHub Actions (ADR-036).
 
 ## Convenções do frontend (ADRs 026 e 027)
 

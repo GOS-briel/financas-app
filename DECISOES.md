@@ -2075,3 +2075,91 @@ Desde a 12.8b (ADR-034) o banco oficial existe **só** no PC de casa. Perder o P
 2. Um backup que nunca foi aberto não é backup: o F1 confere cada cópia e o F2 prova o caminho completo, com a senha do papel.
 3. O Drive para computador evita credenciais e programas extras; a limitação (upload sem confirmação) é coberta pelo F2.
 4. Os limites (zip AES, senha, tarefa só com logon, dependência do Google) ficam escritos para que cada alerta ou falha tenha uma explicação conhecida.
+
+---
+
+## ADR-036 — Testes de tela automatizados: Playwright com o backend demo, no PC e no CI (Chromium + WebKit)
+
+**Data:** 2026-12-18 (implementação, integração com a 12.8b e a ADR-035, e validação)
+**Status:** Decidido
+
+### Contexto
+
+Até a 12.8a, cada tela era validada por roteiros headless soltos no scratchpad (12.4 com 51 verificações, 12.5 com 51, 12.6b com 45, 12.7 com 47, 12.8a com 34), que se perdiam com uma limpeza e não rodavam no CI. A pendência "frontend sem testes automatizados" (RETOMADA) vira esta etapa. Durante ela, a main recebeu a 12.8b (ADR-034: o `api.js` escolhe a base pelo endereço) e o backup (ADR-035: cartão em Configurações e rotas `/backup/*`), e os testes foram ajustados aos dois. Relacionadas: ADR-024 (pytest e CI), ADR-025 (CORS), ADR-027 (estados de tela), ADR-033 (Service Worker), ADR-034 e ADR-035.
+
+### Decisões
+
+**A — Playwright + pytest-playwright, dentro do pytest**
+- `playwright==1.65.2` e `pytest-playwright==0.10.0` no `requirements-dev.txt`. Os testes ficam em `tests/telas/` com o marcador `telas`.
+- `python -m pytest` roda só o backend (`-m "not telas"` no `addopts`); as telas rodam com `python -m pytest -m telas`.
+- **No PC:** o Edge instalado (`channel="msedge"`), sem baixar navegador. **No CI:** Chromium e WebKit, baixados pelo Playwright.
+
+**B — Backend DEMO de verdade, nunca dados reais**
+- A cada teste, um `scripts/demo_dashboard.py` novo, com banco temporário (`--banco`) e "hoje" fixo (`--hoje 2026-11-19`). O navegador usa o mesmo relógio (`clock.set_fixed_time`) e o fuso de Brasília, porque o CI roda em UTC.
+- O frontend servido é uma **cópia** em pasta temporária (`servidor_frontend.py --pasta`), na porta 8000 ou 5500 (as únicas no CORS, ADR-025). Nela, o endereço da API é trocado e o `sw.js` pode ser alterado para simular uma versão nova, sem tocar no repositório.
+- **Desde a 12.8b (ADR-034):** a troca vale para o ramo "no próprio PC" do `api.js`. Por isso a página é **sempre aberta em 127.0.0.1**, e o `abrir_app` confere isso (em outro endereço o app iria para `/api`). O ramo `/api` é coberto por `tests/unit/test_api_base.py`.
+- A fatura da tela Importar é fictícia (`dados_ficticios.py`). O teste com a fatura real só roda com `FATURA_PDF_PATH` (pulado no CI).
+
+**C — Backup SEMPRE isolado no demo, também no uso manual**
+- **Motivo:** os testes de tela sobem o demo como **outro processo**, onde o `monkeypatch` das fixtures automáticas do `tests/conftest.py` (cofre falso, `logs/` temporária, sem `FINANCAS_BACKUP_*`) não chega. Sem isolamento, abrir Configurações leria o `logs/backup-status.json` real, e "Fazer backup agora" usaria o cofre real do Windows, as variáveis reais (o Drive) e gravaria em `logs/`.
+- O próprio `demo_dashboard.py` passa a usar um **cofre falso na memória**, com `SENHA_DEMO`, uma senha pública que só protege dados fictícios. `logs/`, a pasta local e o "Meu Drive" ficam numa pasta temporária, e as variáveis `FINANCAS_BACKUP_*` da máquina são **substituídas**. Com `--hoje`, o relógio do backup fica no meio-dia de Brasília desse dia.
+- **Trava:** o demo não sobe se a pasta do backup não estiver dentro da pasta temporária do sistema, se estiver dentro do repositório, ou se qualquer caminho que as rotas vão usar (`Configuracao.do_ambiente()`) sair dela. Coberta por `tests/unit/test_demo_backup_isolado.py`, que também prova que as variáveis "da máquina" são trocadas e que o zip só sai nas pastas temporárias.
+- Opções para os testes: `--pasta-backup`, `--backup-sem-drive` e `--backup-sem-senha`.
+
+**D — O que é coberto (49 testes, 291 verificações)**
+- Os roteiros da 12.4, 12.5, 12.6b, 12.7 e 12.8a foram migrados: Registrar 7, Histórico 7, Importar 7, Tetos 6 e PWA 6. O Dashboard ganhou 7 testes novos (a 12.3 só tinha capturas). Configurações tem 9: aviso de versão, ponto e **6 do cartão de Backup**.
+- **Cartão de Backup:** nunca feito; "Fazer backup agora" até "Backup feito", com as duas linhas e o zip igual na pasta local e no "Drive", que abre com a senha do cofre falso; Drive indisponível (só local, com alerta); falha sem senha; atrasado (status de 5 dias antes); nenhum caminho ou nome de arquivo na tela. Cada teste confere também que o `logs/` real do repositório não mudou.
+
+**E — CI com dois trabalhos**
+- `testes` (pytest + cobertura, ADR-024) e `telas` (`playwright install --with-deps chromium webkit` + `pytest -m telas --browser chromium --browser webkit`). **A main só avança com os dois verdes.**
+- **Tempo, no run verde:** o trabalho `telas` levou **2 min 43 s** (33 s para instalar os navegadores, **1 min 58 s** de testes); o `testes`, 26 s. Como rodam em paralelo, o CI passou de ~30 s para **~3 min** por push.
+
+**F — Falhas do CI legíveis sem login**
+- Só no GitHub Actions (`GITHUB_ACTIONS`), o conftest das telas transforma cada teste que falha numa anotação `::error`, com o nome do teste e as linhas `E` do erro. O log completo do CI exige login e o `gh` não está no notebook do trabalho; as anotações são públicas pela API. Fora do CI, nada muda.
+- Detalhe: a anotação começa com uma quebra de linha, porque o `-q` imprime os pontos de progresso sem quebrar a linha e o GitHub só reconhece o comando no início dela.
+
+**G — Esperar o estado, não o quadro (ajudante `chega_a`)**
+- Trocar de tela e preencher ou limpar o formulário não acontecem no mesmo quadro (ADR-028 G). Dois testes conferiam logo depois da troca e falhavam às vezes no Chromium do CI e sempre no WebKit: Histórico, ao abrir a edição de um manual, e Registrar, ao reabrir o formulário limpo. Agora eles esperam o estado (até 5 s) e depois conferem exatamente o mesmo.
+
+### Alternativas consideradas
+
+- **Manter os roteiros soltos no scratchpad:** sem CI e perdidos a cada limpeza. Descartado.
+- **Simular a API no navegador (`page.route` para tudo):** mais rápido, mas não testa o backend de verdade nem o contrato. Fica restrito a simular erros, atrasos e falhas parciais.
+- **Backup do demo isolado só nos testes (por variável de ambiente):** deixaria o demo manual livre para tocar o cofre e o Drive reais. Descartado: o isolamento vale sempre.
+- **Simular as rotas `/backup/*` com `page.route`:** não testaria o backup de verdade (zip, senha, Drive indisponível). Descartado.
+- **WebKit de Windows no PC:** tem falhas próprias (ver trade-offs). Fica opcional; vale o de Linux, do CI.
+- **Paralelizar (`pytest-xdist`):** os testes usam portas fixas do CORS (8000/5500) e um demo por teste. Hoje 2 min não justificam. **Reabrir se** ficar lento.
+
+### Trade-offs aceitos
+
+- **As 5 telas que não testam o Service Worker rodam com ele BLOQUEADO** (Dashboard, Histórico, Importar, Registrar e Tetos, com `SEM_SERVICE_WORKER` no `apoio.py`). No WebKit, todo pedido da página entra no evento `fetch` do SW, mesmo os da API, que o `sw.js` deixa seguir sem `respondWith`. E o `page.route` do Playwright não enxerga pedidos que passam por um SW, então os testes que simulam erro ou atraso da API esperavam até o tempo acabar. O SW segue testado **ligado** em `test_pwa.py` e `test_configuracoes.py`. Nessas 5 telas, a convivência entre o SW e a tela não é coberta.
+- **O WebKit do Playwright não é o Safari real.** Exemplo: o `<input type="date">` não existe nele e vira texto (o teste do foco confere pelo atributo, não por `.type`). Teclado, instalação do PWA, área segura e gestos não são cobertos: **o teste no iPhone continua necessário**.
+- **O WebKit de Windows não é usado:** nele, 13 testes falhavam por causas próprias desse build (as mesmas do SW e das corridas, mais instabilidade). Vale o WebKit de Linux, do CI.
+- **2 testes são pulados no WebKit, de propósito** (`so_chromium`):
+  - `test_pwa.py::test_manifest_valido_e_instalavel`: os erros do manifest e a instalabilidade vêm do protocolo de depuração do Chromium (`Page.getAppManifest`), que o WebKit não tem.
+  - `test_pwa.py::test_casca_vem_do_sw_e_a_api_nunca`: `Response.from_service_worker` só é confiável no Chromium.
+  - No CI, também é pulado em cada navegador o teste da fatura real (sem `FATURA_PDF_PATH`).
+- **O CI ficou ~3 min por push** (era ~30 s).
+- **A troca do endereço da API é textual:** se o `api.js` mudar a forma de escrever `'http://127.0.0.1:5000'`, o conftest para com uma mensagem clara, e a troca precisa ser ajustada.
+
+### Reabrir se
+
+- **Subir a versão do Playwright** (ou do pytest-playwright): rodar as telas no CI antes e rever os dois pulos do WebKit e o bloqueio do SW, que podem deixar de ser necessários.
+- **O `sw.js` passar a interceptar a API** (ex.: offline completo da 12.8c, fila no IndexedDB): o bloqueio do SW nas 5 telas esconderia justamente o novo comportamento. Elas precisam rodar com ele ligado, ou ganhar testes próprios com o SW ativo.
+- **Os testes de tela ficarem lentos demais** (passar de ~5 min no CI): avaliar paralelizar, separar por navegador ou reaproveitar o demo entre testes.
+- O `api.js` mudar de novo a escolha da base (12.9, deploy).
+- A anotação `::error` deixar de bastar para ler as falhas (ex.: limite de 10 anotações por passo, com muitas falhas de uma vez).
+
+### Validação
+
+- **No PC (Python 3.14, Edge):** `pytest -m telas` com **49 aprovados**. `pytest` do backend com **544 aprovados** e cobertura de **98,47%** (8 testes novos da trava do demo).
+- **WebKit de Windows** (usado só para diagnóstico): 47 aprovados e 2 pulados, depois das correções.
+- **CI (commit da branch de trabalho):** `testes` e `telas` verdes, com Chromium 49 e WebKit 47 (mais os pulos previstos).
+- **Isolamento:** a pasta `logs/` do repositório não existe antes nem depois das rodadas; nada novo no cofre do Windows.
+- **Navegador (Gabriel, demo + frontend):** cartão "Nenhum backup feito ainda" → "Fazendo backup…" → "Backup feito", com as duas linhas e sem nenhum caminho na tela; `Test-Path .\logs` = False; `cmdkey /list` sem nada de financas.
+
+### Justificativa
+
+1. Testes que rodam a cada push trocam a validação manual de cada etapa por uma rede de proteção permanente. Os roteiros da 12.x deixam de se perder.
+2. O demo de verdade testa o contrato com o backend, e os dados fictícios e o backup isolado garantem que nenhum teste toca o banco, o cofre ou o Drive reais.
+3. O WebKit do CI é o mais perto do Safari do iPhone que roda automaticamente. Os limites (SW bloqueado em 5 telas, campo de data, iPhone real) ficam escritos para que cada falha futura tenha explicação conhecida.

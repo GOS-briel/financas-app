@@ -4,12 +4,16 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # O backend importa "app...." com backend/ no sys.path (como em python backend/main.py);
-# scripts/ entra para os testes da casca do PWA usarem o carimbar_casca.py (ADR-033)
-pythonpath = ["backend", "scripts"]
-# importlib: permite arquivos de teste com o mesmo nome em pastas diferentes
-addopts = "-ra --strict-markers --import-mode=importlib"
+# scripts/ entra para os testes da casca do PWA usarem o carimbar_casca.py (ADR-033);
+# tests/telas entra para os testes de tela importarem o apoio.py (ADR-036)
+pythonpath = ["backend", "scripts", "tests/telas"]
+# importlib: permite arquivos de teste com o mesmo nome em pastas diferentes.
+# -m "not telas": `python -m pytest` roda só o backend; as telas rodam com
+# `python -m pytest -m telas` (o -m da linha de comando substitui este) — ADR-036
+addopts = "-ra --strict-markers --import-mode=importlib -m \"not telas\""
 markers = [
     "fatura_real: usa o PDF real da fatura (variável FATURA_PDF_PATH); pulado se ela não estiver definida, como no CI",
+    "telas: testes de tela com Playwright (tests/telas/); rodam com -m telas",
 ]
 
 [tool.coverage.run]

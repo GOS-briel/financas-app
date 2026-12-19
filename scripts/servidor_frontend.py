@@ -4,6 +4,7 @@ Servidor do frontend para DESENVOLVIMENTO, sem cache.
     python scripts/servidor_frontend.py              # porta 5500
     python scripts/servidor_frontend.py --porta 8000
     python scripts/servidor_frontend.py --log logs/frontend.log   # uso diário
+    python scripts/servidor_frontend.py --porta 8000 --pasta <cópia do frontend>   # testes de tela
 
 POR QUE NÃO "python -m http.server"
 O http.server não manda Cache-Control. Sem ele, o navegador aplica cache
@@ -87,17 +88,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Serve o frontend sem cache (desenvolvimento)")
     parser.add_argument("--porta", type=int, default=5500, help="porta (padrão: 5500)")
     parser.add_argument("--log", type=Path, help="arquivo de log (uso diário, sem janela)")
+    # Os testes de tela (ADR-036) servem uma CÓPIA do frontend, com o endereço da API
+    # trocado e o sw.js alterável sem tocar no repositório
+    parser.add_argument("--pasta", type=Path, default=PASTA_FRONTEND,
+                        help="pasta a servir (padrão: frontend/ do repositório)")
     args = parser.parse_args()
     porta = args.porta
     if porta_ocupada(porta):
         sys.exit(f"Já existe um servidor na porta {porta}. Pare-o antes, ou use --porta.")
+    if not (args.pasta / "index.html").is_file():
+        sys.exit(f"{args.pasta} não tem index.html.")
 
     logger = registro.abrir("financas.frontend", args.log) if args.log else None
     classe = type("SemCacheDoUso", (SemCache,), {"diario": logger}) if logger else SemCache
-    handler = functools.partial(classe, directory=str(PASTA_FRONTEND))
+    handler = functools.partial(classe, directory=str(args.pasta))
     servidor = Servidor(("127.0.0.1", porta), handler)
     servidor.diario = logger
-    print(f"Frontend (sem cache) em http://localhost:{porta} — Ctrl+C para parar.")
+    print(f"Frontend (sem cache) em http://localhost:{porta} — Ctrl+C para parar.", flush=True)
     if logger:
         logger.info("frontend iniciado em 127.0.0.1:%s", porta)
     try:

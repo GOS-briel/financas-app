@@ -4,3 +4,6 @@
 pytest==9.1.1
 pytest-cov==7.1.0
 pytest-mock==3.17.0
+# Testes de tela (ADR-036): python -m pytest -m telas
+pytest-playwright==0.10.0
+playwright==1.65.2

@@ -26,3 +26,27 @@ jobs:
 
       - name: Rodar testes com cobertura
         run: pytest --cov=backend --cov-report=term-missing
+
+  # Testes de tela (ADR-036): Playwright com o backend DEMO (dados fictícios, banco e
+  # backup temporários). Chromium e WebKit (o motor do Safari do iPhone).
+  telas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Instalar dependências
+        run: pip install -r requirements-dev.txt
+
+      - name: Instalar navegadores do Playwright
+        run: python -m playwright install --with-deps chromium webkit
+
+      - name: Rodar testes de tela
+        run: python -m pytest -m telas --browser chromium --browser webkit
