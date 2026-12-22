@@ -16,8 +16,11 @@ document.addEventListener('alpine:init', () => {
     gastos: {},           // macroId -> gasto do mês (do /dashboard)
     mesCarregado: null,   // { mes, ano } das linhas exibidas
     carregando: false,
+    carregandoLento: false, // espera passou de ~300 ms (espera.js)
     erro: false,
     salvando: false,
+    salvandoLento: false,   // idem para o botão "Salvando…"
+    incerto: false,         // gravação sem resposta no último salvar: oferece "Recarregar"
     mensagem: '',
     sequencia: 0,         // só a busca mais recente é aplicada (como no Dashboard)
 
@@ -31,6 +34,13 @@ document.addEventListener('alpine:init', () => {
       this.$watch('`${$store.app.ano}-${$store.app.mes}`', () => {
         if (this.$store.app.telaAtiva === 'tetos') this.carregar();
       });
+      // Voltou do segundo plano (12.10a): recarrega SEM perder o que foi digitado
+      // (mesmo mês: aplicarTetos preserva as edições)
+      this.$watch('$store.app.retorno', () => {
+        if (this.$store.app.telaAtiva === 'tetos') this.carregar();
+      });
+      espera.acompanhar(this, () => this.carregando, 'carregandoLento');
+      espera.acompanhar(this, () => this.salvando, 'salvandoLento');
       if (this.$store.app.telaAtiva === 'tetos') this.carregar();
     },
 
@@ -113,6 +123,9 @@ document.addEventListener('alpine:init', () => {
     get atualizando() {
       return this.linhas.length > 0 && this.carregando;
     },
+    get esqueleto() {
+      return this.primeiraCarga && this.carregandoLento;
+    },
 
     // ---------- Linhas ----------
     alterada(l) {
@@ -173,10 +186,16 @@ document.addEventListener('alpine:init', () => {
 
     // ---------- Salvar / descartar ----------
     get textoBotao() {
-      if (this.salvando) return 'Salvando…';
+      if (this.salvandoLento) return 'Salvando…';
       const n = this.quantidadeAlterada;
       if (n === 0) return 'Salvar tetos';
       return `Salvar tetos (${n} ${n === 1 ? 'alterado' : 'alterados'})`;
+    },
+
+    // Depois de uma gravação sem resposta: puxa os tetos como estão no PC, mantendo o digitado
+    recarregarDepoisDaDuvida() {
+      this.incerto = false;
+      return this.carregar();
     },
 
     descartar() {
@@ -199,9 +218,11 @@ document.addEventListener('alpine:init', () => {
       const alvo = this.linhas.filter((l) => this.alterada(l));
       this.salvando = true;
       this.mensagem = '';
+      this.incerto = false;
       let salvas = 0;
       for (const l of alvo) {
         l.erro = '';
+        l.erroIncerto = false;
         try {
           if (l.voltarAHerdar) {
             await api.apagarTeto(l.id, mes, ano);
@@ -214,12 +235,20 @@ document.addEventListener('alpine:init', () => {
           salvas++;
         } catch (erro) {
           // Fica marcada como alterada, com o valor digitado e o motivo
-          l.erro = api.mensagemDeErro(erro);
+          l.erro = api.mensagemDeErro(erro, 'tetos');
+          l.erroIncerto = api.erroIncerto(erro); // a frase de prazo já é completa
+          if (api.erroIncerto(erro)) {
+            // PC sem resposta: tentar os próximos só repetiria a espera de 15 s
+            this.incerto = true;
+            break;
+          }
         }
       }
       const falhas = alvo.length - salvas;
       if (falhas === 0) {
         this.mensagem = salvas === 1 ? '1 teto salvo.' : `${salvas} tetos salvos.`;
+      } else if (this.incerto) {
+        this.mensagem = `${salvas} de ${alvo.length} tetos salvos. A gravação parou: o PC não respondeu.`;
       } else {
         this.mensagem = `${salvas} de ${alvo.length} tetos salvos. `
           + `${falhas === 1 ? '1 não salvou' : `${falhas} não salvaram`}: confira a linha marcada e tente de novo.`;

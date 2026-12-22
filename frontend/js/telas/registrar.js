@@ -25,7 +25,12 @@ document.addEventListener('alpine:init', () => {
     ontemIso: '',
     minimoIso: '',
     enviando: false,
+    enviandoLento: false, // espera passou de ~300 ms: o botão passa a dizer "Salvando…"
     erro: '',
+    // Gravação sem resposta (prazo): pode ter sido salva. `mesIncerto` = [ano, mes] do gasto,
+    // para o "Ver Histórico" abrir o mês certo (ADR-037).
+    erroIncerto: false,
+    mesIncerto: null,
     // Modo edição (ADR-030): base do lançamento como está no banco, para
     // mandar só o que mudou. null = gasto novo.
     edicao: null,
@@ -36,6 +41,7 @@ document.addEventListener('alpine:init', () => {
       this.$watch('`${$store.app.telaAtiva}|${$store.app.lancamentoEmEdicao?.id ?? "novo"}`', () => {
         if (this.$store.app.telaAtiva === 'registrar') this.abrir();
       });
+      espera.acompanhar(this, () => this.enviando, 'enviandoLento');
       if (this.$store.app.telaAtiva === 'registrar') this.abrir();
     },
 
@@ -63,6 +69,8 @@ document.addEventListener('alpine:init', () => {
       this.fecharCriacao();
       this.mensagemSub = '';
       this.erro = '';
+      this.erroIncerto = false;
+      this.mesIncerto = null;
       const emEdicao = this.$store.app.lancamentoEmEdicao;
       if (emEdicao) this.preencher(emEdicao);
       this.$nextTick(() => {
@@ -171,8 +179,18 @@ document.addEventListener('alpine:init', () => {
       return !this.faltando && !this.enviando;
     },
     get textoSalvar() {
-      if (this.enviando) return 'Salvando…';
+      if (this.enviandoLento) return 'Salvando…';
       return this.modoEdicao ? 'Salvar alterações' : 'Salvar gasto';
+    },
+
+    // Depois de uma gravação sem resposta: leva ao Histórico do mês do gasto para conferir
+    verHistorico() {
+      const store = this.$store.app;
+      if (this.mesIncerto) {
+        const [ano, mes] = this.mesIncerto;
+        if (mes !== store.mes || ano !== store.ano) store.trocarMes(mes, ano);
+      }
+      store.mostrarTela('historico');
     },
 
     salvar() {
@@ -216,6 +234,8 @@ document.addEventListener('alpine:init', () => {
 
       this.enviando = true;
       this.erro = '';
+      this.erroIncerto = false;
+      this.mesIncerto = base.data.split('-').slice(0, 2).map(Number);
       try {
         if (this.importado) {
           if (mudouSub) {
@@ -247,6 +267,7 @@ document.addEventListener('alpine:init', () => {
         store.mostrarAviso(texto, null, 3000);
       } catch (erro) {
         this.erro = api.mensagemDeErro(erro);
+        this.erroIncerto = api.erroIncerto(erro);
       } finally {
         this.enviando = false;
       }
@@ -266,6 +287,8 @@ document.addEventListener('alpine:init', () => {
       const valor = this.centavos / 100;
       this.enviando = true;
       this.erro = '';
+      this.erroIncerto = false;
+      this.mesIncerto = dataAntes.split('-').slice(0, 2).map(Number);
       try {
         const criado = await api.criarLancamento({
           data: dataAntes,
@@ -283,6 +306,7 @@ document.addEventListener('alpine:init', () => {
         store.mostrarAviso(`Gasto salvo · ${formatar.dinheiro(valor)} em ${sub.nome}`, criado.id);
       } catch (erro) {
         this.erro = api.mensagemDeErro(erro);
+        this.erroIncerto = api.erroIncerto(erro);
       } finally {
         this.enviando = false;
       }

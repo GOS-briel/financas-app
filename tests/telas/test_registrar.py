@@ -1,7 +1,7 @@
 # Registrar gasto (ADR-028) — migrado do roteiro da 12.4 (51 verificações).
 import pytest
 
-from apoio import SEM_SERVICE_WORKER, chega_a, confere, dados, iso_dias_atras, limpo, store, texto, visivel
+from apoio import SEM_SERVICE_WORKER, chega_a, confere, dados, iso_dias_atras, limpo, oculto, store, texto, visivel
 
 pytestmark = [pytest.mark.telas, SEM_SERVICE_WORKER]  # ver apoio.SEM_SERVICE_WORKER
 
@@ -138,8 +138,8 @@ def test_salvar_com_descricao_automatica_e_desfazer(app):
     app.wait_for_function(f"() => {{ const d = Alpine.$data(document.querySelector('[x-data=\"dashboard\"]'));"
                           f" return !d.carregando && !d.dados.ultimos_lancamentos.some(l => l.id === {id_salvo}); }}")
     confere(True, "dashboard recarregou sem o gasto")
-    confere(app.locator(".aviso__acao", has_text="Desfazer").count() == 0
-            or not app.locator(".aviso__acao", has_text="Desfazer").is_visible(), "aviso sem Desfazer após desfazer")
+    # O DOM acompanha o store um quadro depois (x-show/x-if): espera em vez de ler na hora
+    confere(oculto(app.locator(".aviso__acao", has_text="Desfazer")), "aviso sem Desfazer após desfazer")
 
 
 def test_ontem_com_descricao_e_nota(app):

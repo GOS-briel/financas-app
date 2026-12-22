@@ -60,6 +60,7 @@
       nomeNovo: '',
       criandoEnviando: false,
       erroCriar: '',
+      erroCriarIncerto: false, // gravação sem resposta (prazo): a subcategoria pode ter sido criada
       mensagemSub: '',
 
       get macros() {
@@ -102,6 +103,7 @@
         this.criando = false;
         this.nomeNovo = '';
         this.erroCriar = '';
+        this.erroCriarIncerto = false;
       },
       async criarSub() {
         const nome = this.nomeNovo.trim();
@@ -117,6 +119,7 @@
         const macroId = this.macroId;
         this.criandoEnviando = true;
         this.erroCriar = '';
+        this.erroCriarIncerto = false;
         try {
           const criada = await api.criarSubcategoria(nome, macroId);
           await this.$store.app.recarregarCategorias();
@@ -127,10 +130,22 @@
           if (erro.status === 409) {
             await this.usarExistente(nome, macroId);
           } else {
-            this.erroCriar = api.mensagemDeErro(erro);
+            this.erroCriar = api.mensagemDeErro(erro, 'subcategoria');
+            this.erroCriarIncerto = api.erroIncerto(erro);
           }
         } finally {
           this.criandoEnviando = false;
+        }
+      },
+      // "Recarregar" depois de uma criação sem resposta: se a subcategoria existe, aparece nas pills
+      async recarregarDepoisDaDuvida() {
+        try {
+          await this.$store.app.recarregarCategorias();
+          this.erroCriar = '';
+          this.erroCriarIncerto = false;
+        } catch (erro) {
+          this.erroCriar = api.mensagemDeErro(erro);
+          this.erroCriarIncerto = false;
         }
       },
       // O 409 não devolve o id: recarrega e acha o nome na macro

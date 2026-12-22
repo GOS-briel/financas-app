@@ -34,7 +34,8 @@ frontend/
   js/pwa.js             registro do Service Worker e aviso de versão nova
   js/telas/             Alpine.data por tela
   js/util/              formatadores (window.formatar), máscara de centavos (window.mascaraCentavos),
-                        seletor de categoria (window.seletorCategoria + mesclarComponente)
+                        seletor de categoria (window.seletorCategoria + mesclarComponente),
+                        espera longa de 300 ms (window.espera)
 scripts/demo_dashboard.py   API com banco fictício para testes visuais
 scripts/servidor_frontend.py  serve frontend/ sem cache (desenvolvimento)
 scripts/carimbar_casca.py   registra versão + hash da casca em tests/casca_versao.json
@@ -146,8 +147,12 @@ Se, no meio do caminho, aparecer algo que mude uma decisão do briefing, **pare 
 - **Edge/Chrome headless no Windows:** não abre janela com menos de ~500 px de largura (larguras de celular ficam para o teste manual) e cada captura precisa do próprio perfil (`--user-data-dir`), senão o perfil fica travado pela execução anterior.
 - **Testes do backup nunca tocam o mundo real:** o `conftest.py` troca, em TODOS os testes (autouse), o `keyring` por um cofre falso, `logs/` por uma pasta temporária e apaga `FINANCAS_BACKUP_*`. Não desfaça isso. O CI (Linux) não tem cofre.
 - **`os.kill(pid, 0)` no Windows ENCERRA o processo.** Para saber se um processo existe use `backup.processo_existe` (API do Windows).
-- **`requirements.txt` com marcadores de plataforma** (`pywin32-ctypes` só `win32`; `SecretStorage` e `jeepney` só `linux`): o CI é Linux e o PC é Windows. Fixe tudo com `==` e mantenha o UTF-16.
-- **`requirements.txt` está em UTF-16.** Preserve a codificação ao editar (conversão para UTF-8 fica para o polimento).
+- **`requirements.txt` com marcadores de plataforma** (`pywin32-ctypes` só `win32`; `SecretStorage` e `jeepney` só `linux`): o CI é Linux e o PC é Windows. Fixe tudo com `==`.
+- **`requirements.txt` é UTF-8 sem BOM, com CRLF** (desde a 12.10a, ADR-037; antes era UTF-16). Um teste cobra o formato e as versões fixas. Edite com um editor comum.
+- **Prazos do `api.js` (ADR-037):** todas as chamadas têm prazo (`PRAZOS_MS`: leitura 10 s, gravação 15 s, importação 60 s), num bloco único no topo do arquivo; um teste trava os valores. Gravação que estoura vira `erro.incerto` (o PC pode ter salvado): a tela diz onde conferir (`api.mensagemDeErro(erro, onde)`) e oferece um botão. Nos testes de tela, reduza com `api.PRAZOS_MS.gravacao = 600` e retenha a requisição com a classe `Retida` de `test_polimento.py`.
+- **"Salvando…" e esqueleto só depois de 300 ms:** use `espera.acompanhar(this, () => this.carregando, 'carregandoLento')` no `init()` da tela. O botão bloqueia na hora; só o texto espera.
+- **Barra de Salvar acima do teclado (K2) foi REJEITADA** (ADR-037): o iOS só atualiza o `visualViewport` ao fim da animação do teclado e a barra pulava. O Salvar fica no fim do formulário; o teclado pode escondê-lo (dá para rolar). Alternativas guardadas na ADR: K1 (rolar sozinho até o Salvar ao focar) e K3 (Salvar perto do campo de valor).
+- **Voltar do segundo plano:** o store sobe `retorno` depois de `segundosOcultoParaRecarregar` (5 s) oculto; Dashboard, Histórico e Tetos recarregam (Tetos preserva o digitado), o Registrar não.
 - **Datas ISO no JavaScript:** `new Date("2026-11-03")` é UTC e mostra o dia anterior no fuso de Brasília. Use `formatar.dataCurta` ou monte com `new Date(ano, mes - 1, dia)`.
 - **Alpine via CDN se inicializa sozinho.** Não chamar `Alpine.start()`; registrar store e telas no evento `alpine:init`, com o script do Alpine por último (ADR-026).
 - **Competência da fatura = mês do VENCIMENTO** (ADR-009), não da compra. A fatura que vence em 10/10 tem compras de setembro e conta em outubro.

@@ -85,6 +85,14 @@ def test_abertura_contexto_e_visual(app):
     confere(_valor(app, 1) == "R$ 800,00" and _valor(app, 4) == "R$ 0,00", "valor herdado no campo")
     confere("teto--herdado" in _li(app, 1).get_attribute("class")
             and _li(app, 1).evaluate("e => getComputedStyle(e).borderTopStyle") == "dashed", "herdado com borda tracejada")
+    # Herdado (ADR-037): tracejado forte (2px), fundo cinza e etiqueta "herdado"; sem teto não ganha nada disso
+    confere(_li(app, 1).evaluate("e => getComputedStyle(e).borderTopWidth") == "2px", "herdado: tracejado forte")
+    confere(_li(app, 1).evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(245, 245, 245)", "herdado: fundo cinza")
+    confere(visivel(_li(app, 1).locator(".etiqueta")) and texto(_li(app, 1).locator(".etiqueta")) == "herdado",
+            "herdado: etiqueta herdado")
+    confere(_li(app, 4).locator(".etiqueta").is_visible(), "teto 0 herdado também leva a etiqueta")
+    confere(oculto(_li(app, 7).locator(".etiqueta")), "sem teto: sem etiqueta")
+    confere(_li(app, 7).evaluate("e => getComputedStyle(e).borderTopStyle") == "solid", "sem teto: borda comum")
     confere(oculto(app.locator(f"{TETOS} .teto__herdar")), 'sem "Voltar a herdar" em herdado/sem teto')
     confere(app.locator(SALVAR).is_disabled() and _botao(app) == "Salvar tetos", "salvar desativado sem alterações")
 

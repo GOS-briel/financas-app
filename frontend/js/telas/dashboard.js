@@ -34,6 +34,7 @@ document.addEventListener('alpine:init', () => {
     nomeUsuario: NOME_USUARIO,
     dados: null,          // última resposta do /dashboard
     carregando: false,
+    carregandoLento: false, // espera passou de ~300 ms (espera.js)
     erro: false,
     mostrarRecolhidas: false,
     sequencia: 0,         // só a busca mais recente é aplicada
@@ -53,6 +54,11 @@ document.addEventListener('alpine:init', () => {
       this.$watch('$store.app.revisao', () => {
         if (this.$store.app.telaAtiva === 'dashboard') this.carregar();
       });
+      // Voltou do segundo plano (12.10a): recarrega, e o prazo mostra se o PC caiu
+      this.$watch('$store.app.retorno', () => {
+        if (this.$store.app.telaAtiva === 'dashboard') this.carregar();
+      });
+      espera.acompanhar(this, () => this.carregando, 'carregandoLento');
       if (this.$store.app.telaAtiva === 'dashboard') this.carregar();
     },
 
@@ -105,6 +111,10 @@ document.addEventListener('alpine:init', () => {
     get atualizando() {
       return this.dados !== null && this.carregando;
     },
+    // Esqueleto só na primeira carga E depois de ~300 ms (12.10a)
+    get esqueleto() {
+      return this.primeiraCarga && this.carregandoLento;
+    },
     get mesVazio() {
       return this.dados.categorias.every((c) => c.quantidade === 0);
     },
@@ -146,10 +156,18 @@ document.addEventListener('alpine:init', () => {
       const variavel = c.categoria_macro ? VARIAVEL_DA_CATEGORIA[c.categoria_macro.id] : null;
       return variavel ? `--cor-categoria: var(${variavel})` : '';
     },
+    // Teto zero = "não gastar nada" (ADR-013): sem barra nem porcentagem (ADR-037)
+    tetoZero(c) {
+      return c.categoria_macro !== null && c.teto === 0;
+    },
+    tetoZeroComGasto(c) {
+      return this.tetoZero(c) && c.gasto > 0;
+    },
     valorCategoria(c) {
       const gasto = formatar.dinheiro(c.gasto);
       if (!c.categoria_macro) return `${gasto} · ${c.quantidade} para categorizar`;
       if (c.teto === null) return `${gasto} · sem teto`;
+      if (c.teto === 0) return c.gasto > 0 ? `${gasto} · teto zero` : 'Sem gastos permitidos';
       return `${gasto} de ${formatar.dinheiro(c.teto)}`;
     },
     textoEstouro(c) {

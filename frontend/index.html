@@ -30,6 +30,7 @@
   <script defer src="js/api.js"></script>
   <script defer src="js/util/formatadores.js"></script>
   <script defer src="js/util/mascara.js"></script>
+  <script defer src="js/util/espera.js"></script>
   <script defer src="js/util/seletor-categoria.js"></script>
   <script defer src="js/telas/dashboard.js"></script>
   <script defer src="js/telas/registrar.js"></script>
@@ -68,8 +69,15 @@
         <button type="button" class="botao-link" @click="voltarParaHoje()">Voltar para hoje</button>
       </div>
 
-      <!-- Estados (ADR-027 D) -->
-      <p class="texto-secundario" x-show="primeiraCarga">Carregando…</p>
+      <!-- Estados (ADR-027 D). Esqueleto só se a espera passar de ~300 ms (ADR-037) -->
+      <p class="oculto-visualmente" role="status" x-show="primeiraCarga">Carregando…</p>
+      <div class="esqueleto" aria-hidden="true" x-cloak x-show="esqueleto">
+        <div class="esqueleto__bloco esqueleto__bloco--hero"></div>
+        <div class="esqueleto__linha"></div>
+        <div class="esqueleto__linha"></div>
+        <div class="esqueleto__linha"></div>
+        <div class="esqueleto__linha esqueleto__linha--curta"></div>
+      </div>
 
       <div class="dash-erro" x-show="erro && !carregando">
         <button type="button" class="botao-secundario" @click="tentarDeNovo()">
@@ -136,16 +144,17 @@
                 <li class="categoria" :style="estiloCategoria(c)">
                   <div class="categoria__linha">
                     <span class="categoria__nome" x-text="nomeCategoria(c)"></span>
-                    <span class="numero categoria__valor" x-text="valorCategoria(c)"></span>
+                    <span class="numero categoria__valor" :class="{ 'categoria__valor--aviso': tetoZeroComGasto(c) }"
+                          x-text="valorCategoria(c)"></span>
                   </div>
-                  <template x-if="c.teto !== null">
+                  <template x-if="c.teto !== null && !tetoZero(c)">
                     <div class="barra barra--mini" role="progressbar" :aria-label="`Uso do teto de ${nomeCategoria(c)}`"
                          aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.floor(c.percentual ?? 100)">
                       <div class="barra__preenchimento" :class="classeStatus(c.status)"
                            :style="`width: ${largura(c.percentual, c.status)}%`"></div>
                     </div>
                   </template>
-                  <p class="categoria__estouro numero" x-show="c.status === 'estourado'" x-text="textoEstouro(c)"></p>
+                  <p class="categoria__estouro numero" x-show="c.status === 'estourado' && !tetoZero(c)" x-text="textoEstouro(c)"></p>
                 </li>
               </template>
             </ul>
@@ -192,7 +201,10 @@
       <p class="cartao aviso-importado" x-show="importado">Veio da fatura: só categoria e nota podem mudar</p>
 
       <!-- Sem categorias não dá para salvar: carregando ou erro (ADR-027 D) -->
-      <p class="texto-secundario" x-show="semCategorias && $store.app.carregando">Carregando categorias…</p>
+      <p class="oculto-visualmente" role="status" x-show="semCategorias && $store.app.carregando">Carregando categorias…</p>
+      <div class="esqueleto esqueleto--grade" aria-hidden="true" x-cloak x-show="semCategorias && $store.app.carregandoLento">
+        <template x-for="n in 8" :key="n"><div class="esqueleto__bloco"></div></template>
+      </div>
       <div class="dash-erro" x-show="semCategorias && !$store.app.carregando">
         <p class="texto-secundario">Não foi possível carregar as categorias.</p>
         <button type="button" class="botao-secundario" @click="$store.app.carregarDadosBase()">
@@ -246,6 +258,8 @@
             </button>
           </div>
           <p class="erro-campo" role="alert" x-show="erroCriar" x-text="erroCriar"></p>
+          <button type="button" class="botao-secundario" x-show="erroCriarIncerto"
+                  @click="recarregarDepoisDaDuvida()">Recarregar</button>
           <p class="texto-secundario texto-pequeno" aria-live="polite" x-text="mensagemSub"></p>
         </fieldset>
 
@@ -287,6 +301,7 @@
         </label>
 
         <p class="erro-campo" role="alert" x-show="erro" x-text="erro"></p>
+        <button type="button" class="botao-secundario" x-show="erroIncerto" @click="verHistorico()">Ver Histórico</button>
 
         <button type="submit" class="botao-primario" :disabled="!podeSalvar"
                 aria-describedby="registrar-falta" x-text="textoSalvar"></button>
@@ -294,6 +309,7 @@
         <button type="button" class="botao-link registrar__cancelar" x-show="modoEdicao" :disabled="enviando"
                 @click="cancelarEdicao()">Cancelar</button>
       </form>
+
     </section>
 
     <section class="tela" x-data="tetos" x-show="$store.app.telaAtiva === 'tetos'" x-cloak>
@@ -325,7 +341,10 @@
         </div>
       </div>
 
-      <p class="texto-secundario" x-show="primeiraCarga">Carregando…</p>
+      <p class="oculto-visualmente" role="status" x-show="primeiraCarga">Carregando…</p>
+      <div class="esqueleto" aria-hidden="true" x-cloak x-show="esqueleto">
+        <template x-for="n in 8" :key="n"><div class="esqueleto__bloco esqueleto__bloco--teto"></div></template>
+      </div>
       <div class="dash-erro" x-show="erro && !carregando">
         <button type="button" class="botao-secundario" @click="carregar()">
           <i class="ti ti-refresh" aria-hidden="true"></i> Tentar de novo
@@ -338,7 +357,10 @@
           <template x-for="l in linhas" :key="l.id">
             <li class="teto" :class="classeLinha(l)">
               <div class="teto__linha">
-                <label class="teto__nome" :for="`teto-${l.id}`" x-text="l.nome"></label>
+                <label class="teto__nome" :for="`teto-${l.id}`">
+                  <span x-text="l.nome"></span>
+                  <span class="etiqueta" x-show="l.original.herdado && !alterada(l)">herdado</span>
+                </label>
                 <input :id="`teto-${l.id}`" class="campo teto__campo numero" type="text" inputmode="numeric"
                        autocomplete="off" placeholder="Sem teto" :value="textoCampo(l)"
                        :disabled="l.voltarAHerdar || salvando"
@@ -354,13 +376,14 @@
               </p>
               <button type="button" class="botao-link texto-pequeno teto__herdar" x-show="podeVoltarAHerdar(l)"
                       @click="voltarAHerdar(l)">Voltar a herdar</button>
-              <p class="erro-campo" role="alert" x-show="l.erro" x-text="`Não salvou: ${l.erro}`"></p>
+              <p class="erro-campo" role="alert" x-show="l.erro" x-text="l.erroIncerto ? l.erro : `Não salvou: ${l.erro}`"></p>
             </li>
           </template>
         </ul>
 
         <div class="tetos__acoes">
           <p class="texto-pequeno" aria-live="polite" x-text="mensagem"></p>
+          <button type="button" class="botao-secundario" x-show="incerto" @click="recarregarDepoisDaDuvida()">Recarregar</button>
           <button type="submit" class="botao-primario" :disabled="quantidadeAlterada === 0 || salvando"
                   x-text="textoBotao"></button>
           <button type="button" class="botao-link texto-pequeno" x-show="quantidadeAlterada > 0 && !salvando"
@@ -398,9 +421,10 @@
           Não foi possível ler o estado do backup. O PC está ligado e o Finanças iniciado?
         </p>
         <button type="button" class="botao-primario" :disabled="fazendoBackup" @click="fazerBackup()"
-                x-text="fazendoBackup ? 'Fazendo backup…' : 'Fazer backup agora'">Fazer backup agora</button>
+                x-text="textoBotaoBackup">Fazer backup agora</button>
         <p role="status" aria-live="polite" x-show="resultadoBackup" x-text="resultadoBackup"
            :class="resultadoBackupErro ? 'erro-campo' : 'texto-secundario'"></p>
+        <button type="button" class="botao-secundario" x-show="backupIncerto" @click="recarregarBackup()">Recarregar</button>
       </section>
 
       <section class="cartao config__versao" aria-labelledby="titulo-versao">
@@ -438,7 +462,14 @@
         <button type="button" class="botao-link" @click="voltarParaHoje()">Voltar para hoje</button>
       </div>
 
-      <p class="texto-secundario" x-show="primeiraCarga">Carregando…</p>
+      <p class="oculto-visualmente" role="status" x-show="primeiraCarga">Carregando…</p>
+      <div class="esqueleto" aria-hidden="true" x-cloak x-show="esqueleto">
+        <div class="esqueleto__linha esqueleto__linha--curta"></div>
+        <div class="esqueleto__bloco"></div>
+        <div class="esqueleto__linha"></div>
+        <div class="esqueleto__linha"></div>
+        <div class="esqueleto__bloco"></div>
+      </div>
       <div class="dash-erro" x-show="erro && !carregando">
         <button type="button" class="botao-secundario" @click="carregar()">
           <i class="ti ti-refresh" aria-hidden="true"></i> Tentar de novo
@@ -502,6 +533,8 @@
                     </div>
 
                     <p class="erro-campo" role="alert" x-show="erroItem.id === l.id" x-text="erroItem.texto"></p>
+                    <button type="button" class="botao-secundario" x-show="erroItem.id === l.id && erroItem.incerto"
+                            @click="verHistorico()">Ver Histórico</button>
                   </li>
                 </template>
               </ul>
@@ -519,7 +552,7 @@
         <p class="texto-secundario">PDF da fatura Bradesco, até 5 MB. Antes de gravar, você vê uma prévia.</p>
         <label class="botao-primario botao-arquivo" :class="{ 'desativado': enviando }">
           <i class="ti ti-file-upload" aria-hidden="true"></i>
-          <span x-text="enviando ? 'Lendo a fatura…' : 'Escolher fatura (PDF)'"></span>
+          <span x-text="enviandoLento ? 'Lendo a fatura…' : 'Escolher fatura (PDF)'"></span>
           <input type="file" class="oculto-visualmente" x-ref="arquivo" accept=".pdf,application/pdf"
                  :disabled="enviando" @change="selecionarArquivo($event)">
         </label>
@@ -549,7 +582,7 @@
         </div>
         <div class="importar__acoes">
           <button type="button" class="botao-primario" :disabled="enviando" @click="confirmarMes()"
-                  x-text="enviando ? 'Lendo a fatura…' : 'Ver prévia'"></button>
+                  x-text="enviandoLento ? 'Lendo a fatura…' : 'Ver prévia'"></button>
           <button type="button" class="botao-link" :disabled="enviando" @click="recomecar()">Escolher outro arquivo</button>
         </div>
       </div>
@@ -596,6 +629,7 @@
             </div>
           </div>
           <p class="erro-campo" role="alert" x-show="erroArquivo" x-text="erroArquivo"></p>
+          <button type="button" class="botao-secundario" x-show="erroArquivoIncerto" @click="irParaHistorico()">Ver Histórico</button>
         </div>
       </template>
 
@@ -616,7 +650,13 @@
                   :disabled="aceitandoTodas || ocupado !== null" @click="aceitarTodas()" x-text="textoAceitarTodas"></button>
           <p class="texto-pequeno" aria-live="polite" x-text="mensagem"></p>
 
-          <p class="texto-secundario" x-show="carregandoLista && total === 0">Carregando…</p>
+          <p class="oculto-visualmente" role="status" x-show="carregandoLista && total === 0">Carregando…</p>
+          <div class="esqueleto" aria-hidden="true" x-cloak x-show="esqueletoLista">
+            <div class="esqueleto__linha"></div>
+            <div class="esqueleto__linha"></div>
+            <div class="esqueleto__linha"></div>
+            <div class="esqueleto__linha esqueleto__linha--curta"></div>
+          </div>
           <div class="dash-erro" x-show="erroLista && !carregandoLista">
             <p class="erro-campo" x-text="erroLista"></p>
             <button type="button" class="botao-secundario" @click="carregarLista()">
@@ -686,11 +726,15 @@
                       </button>
                     </div>
                     <p class="erro-campo" role="alert" x-show="erroCriar" x-text="erroCriar"></p>
+                    <button type="button" class="botao-secundario" x-show="erroCriarIncerto"
+                            @click="recarregarDepoisDaDuvida()">Recarregar</button>
                     <button type="button" class="botao-link texto-pequeno" @click="fecharSeletor()">Cancelar</button>
                   </div>
                 </template>
 
-                <p class="erro-campo" role="alert" x-show="errosItem[l.id]" x-text="`Não categorizou: ${errosItem[l.id]}`"></p>
+                <p class="erro-campo" role="alert" x-show="errosItem[l.id]" x-text="errosItem[l.id]"></p>
+                <button type="button" class="botao-secundario" x-show="incertos[l.id]"
+                        @click="verHistoricoDaCompetencia()">Ver Histórico</button>
               </li>
             </template>
           </ul>

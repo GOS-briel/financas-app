@@ -21,7 +21,9 @@ document.addEventListener('alpine:init', () => {
     passo: 'escolher',        // 'escolher' | 'previa' | 'categorizar'
     arquivo: null,            // File guardado para a prévia e para a importação
     erroArquivo: '',
+    erroArquivoIncerto: false, // importação sem resposta (prazo): pode ter gravado
     enviando: false,
+    enviandoLento: false,      // espera passou de ~300 ms (espera.js)
     previa: null,             // resposta do POST com simular=true
     // 422: vencimento não detectado -> o usuário informa o mês
     pedirMes: false,
@@ -32,11 +34,13 @@ document.addEventListener('alpine:init', () => {
     // Passo 3
     itens: [],                // GET /lancamentos?origem=fatura da competência
     carregandoLista: false,
+    carregandoListaLento: false,
     erroLista: '',
     itemAberto: null,         // id com o seletor compacto aberto
     ocupado: null,            // id sendo categorizado
     aceitandoTodas: false,
-    errosItem: {},            // id -> mensagem da última falha
+    errosItem: {},            // id -> mensagem da última falha (já completa)
+    incertos: {},             // id -> true: categorizar sem resposta (pode ter gravado)
     mensagem: '',
     sequencia: 0,
 
@@ -44,7 +48,14 @@ document.addEventListener('alpine:init', () => {
       this.$watch('$store.app.telaAtiva', (tela) => {
         if (tela === 'importar') this.aoAbrir();
       });
+      espera.acompanhar(this, () => this.enviando, 'enviandoLento');
+      espera.acompanhar(this, () => this.carregandoLista, 'carregandoListaLento');
       if (this.$store.app.telaAtiva === 'importar') this.aoAbrir();
+    },
+
+    // Esqueleto da lista só na primeira carga E depois de ~300 ms
+    get esqueletoLista() {
+      return this.carregandoLista && this.total === 0 && this.carregandoListaLento;
     },
 
     // Volta à tela: retoma a categorização em andamento (só em memória)
@@ -70,6 +81,7 @@ document.addEventListener('alpine:init', () => {
       this.itens = [];
       this.erroLista = '';
       this.errosItem = {};
+      this.incertos = {};
       this.mensagem = '';
       this.itemAberto = null;
     },
@@ -98,6 +110,7 @@ document.addEventListener('alpine:init', () => {
     async gerarPrevia() {
       this.enviando = true;
       this.erroArquivo = '';
+      this.erroArquivoIncerto = false;
       this.pedirMes = false;
       this.pendentesJaImportada = null;
       try {
@@ -171,7 +184,7 @@ document.addEventListener('alpine:init', () => {
       return `${total} · não deu para conferir com a fatura`;
     },
     get textoBotaoImportar() {
-      if (this.enviando) return 'Importando…';
+      if (this.enviandoLento) return 'Importando…';
       const n = this.quantidadeNovos;
       return n === 1 ? 'Importar 1 lançamento' : `Importar ${n} lançamentos`;
     },
@@ -192,6 +205,7 @@ document.addEventListener('alpine:init', () => {
       if (this.enviando || this.quantidadeNovos === 0) return;
       this.enviando = true;
       this.erroArquivo = '';
+      this.erroArquivoIncerto = false;
       try {
         const resposta = await api.importarFatura(this.arquivo, { ...this.competenciaInformada, simular: false });
         this.$store.app.revisao++;
@@ -200,6 +214,7 @@ document.addEventListener('alpine:init', () => {
         this.iniciarCategorizacao(resposta.competencia);
       } catch (erro) {
         this.erroArquivo = api.mensagemDeErro(erro);
+        this.erroArquivoIncerto = api.erroIncerto(erro);
       } finally {
         this.enviando = false;
       }
@@ -211,9 +226,17 @@ document.addEventListener('alpine:init', () => {
       this.passo = 'categorizar';
       this.itens = [];
       this.errosItem = {};
+      this.incertos = {};
       this.mensagem = '';
       this.itemAberto = null;
       this.carregarLista();
+    },
+
+    // Depois de uma categorização sem resposta: confere no Histórico do mês da fatura
+    verHistoricoDaCompetencia() {
+      const { mes, ano } = this.competencia;
+      this.$store.app.trocarMes(mes, ano);
+      this.$store.app.mostrarTela('historico');
     },
 
     irParaHistorico() {
@@ -314,6 +337,7 @@ document.addEventListener('alpine:init', () => {
       this.ocupado = l.id;
       this.mensagem = '';
       delete this.errosItem[l.id];
+      delete this.incertos[l.id];
       try {
         await api.categorizar(l.id, subId); // ensina (ADR-017)
         this.itemAberto = null;
@@ -321,7 +345,8 @@ document.addEventListener('alpine:init', () => {
         // Recarrega: itens iguais ganham a sugestão que acabou de ser aprendida
         await this.carregarLista();
       } catch (erro) {
-        this.errosItem = { ...this.errosItem, [l.id]: api.mensagemDeErro(erro) };
+        this.errosItem = { ...this.errosItem, [l.id]: api.mensagemDaFalha(erro, 'Não categorizou') };
+        if (api.erroIncerto(erro)) this.incertos = { ...this.incertos, [l.id]: true };
       } finally {
         this.ocupado = null;
       }
@@ -336,6 +361,8 @@ document.addEventListener('alpine:init', () => {
       this.mensagem = '';
       this.itemAberto = null;
       let aceitas = 0;
+      let incerto = false;
+      this.incertos = {};
       const erros = { ...this.errosItem };
       for (const l of alvo) {
         try {
@@ -343,13 +370,21 @@ document.addEventListener('alpine:init', () => {
           delete erros[l.id];
           aceitas++;
         } catch (erro) {
-          erros[l.id] = api.mensagemDeErro(erro);
+          erros[l.id] = api.mensagemDaFalha(erro, 'Não categorizou');
+          if (api.erroIncerto(erro)) {
+            // PC sem resposta: tentar os próximos só repetiria a espera
+            incerto = true;
+            this.incertos = { ...this.incertos, [l.id]: true };
+            break;
+          }
         }
       }
       this.errosItem = erros;
       const falhas = alvo.length - aceitas;
       if (falhas === 0) {
         this.mensagem = aceitas === 1 ? '1 sugestão aceita.' : `${aceitas} sugestões aceitas.`;
+      } else if (incerto) {
+        this.mensagem = `${aceitas} de ${alvo.length} sugestões aceitas. A gravação parou: o PC não respondeu.`;
       } else {
         this.mensagem = `${aceitas} de ${alvo.length} sugestões aceitas. `
           + `${falhas === 1 ? '1 falhou' : `${falhas} falharam`}: confira o item marcado e tente de novo.`;

@@ -8,6 +8,8 @@ from apoio import SEM_SERVICE_WORKER, confere, dados, nome_mes, oculto, store, t
 pytestmark = [pytest.mark.telas, SEM_SERVICE_WORKER]  # ver apoio.SEM_SERVICE_WORKER
 
 DASH = "[x-data='dashboard']"
+COR_ALERTA_TEXTO = "rgb(168, 66, 10)"   # --laranja-dark #A8420A (ADR-037)
+COR_ESTOURADO = "rgb(180, 35, 24)"     # --vermelho-dark #B42318
 
 
 def _carregado(page):
@@ -62,10 +64,21 @@ def test_categorias_status_e_ordem(app):
     confere(texto(esporte.locator(".categoria__valor")) == "R$ 179,80 de R$ 100,00"
             and texto(esporte.locator(".categoria__estouro")) == "+R$ 79,80 acima do teto", "estourado com o excesso")
     confere("estado-estourado" in esporte.locator(".barra__preenchimento").get_attribute("class"), "barra vermelha no estouro")
-    confere(texto(_categoria(app, "Educação").locator(".categoria__estouro")) == "+R$ 39,90 acima do teto",
-            "teto 0 com gasto é estouro")
-    confere("estado-alerta" in _categoria(app, "Compras").locator(".barra__preenchimento").get_attribute("class"),
-            "quase no teto usa a cor de alerta")
+    # Teto zero com gasto (ADR-037): aviso laranja, sem barra, sem "acima do teto" e sem porcentagem
+    educacao = _categoria(app, "Educação")
+    confere(texto(educacao.locator(".categoria__valor")) == "R$ 39,90 · teto zero", "teto 0 com gasto: R$ X · teto zero",
+            texto(educacao.locator(".categoria__valor")))
+    confere(educacao.locator(".barra").count() == 0, "teto 0 com gasto: sem barra")
+    confere(oculto(educacao.locator(".categoria__estouro")), "teto 0 com gasto: sem a linha acima do teto")
+    confere("%" not in texto(educacao), "teto 0: nunca mostra porcentagem", texto(educacao))
+    confere(educacao.locator(".categoria__valor").evaluate("e => getComputedStyle(e).color") == COR_ALERTA_TEXTO,
+            "teto 0 com gasto em laranja (cor de alerta)")
+    compras = _categoria(app, "Compras").locator(".barra__preenchimento")
+    confere("estado-alerta" in compras.get_attribute("class"), "quase no teto usa a cor de alerta")
+    confere(compras.evaluate("e => getComputedStyle(e).backgroundColor") == COR_ALERTA_TEXTO,
+            "barra de alerta é laranja (#A8420A)")
+    confere(esporte.locator(".barra__preenchimento").evaluate("e => getComputedStyle(e).backgroundColor") == COR_ESTOURADO,
+            "estourado continua vermelho")
     confere("estado-folgado" in _categoria(app, "Alimentação").locator(".barra__preenchimento").get_attribute("class"),
             "folgado")
     confere(texto(_categoria(app, "Transporte").locator(".categoria__valor")) == "R$ 180,00 · sem teto", "gasto sem teto")
@@ -106,7 +119,7 @@ def test_mes_sem_tetos_mostra_o_convite(app):
 
 
 def test_primeira_carga_e_troca_de_mes_lenta(page, frontend, demo):
-    """API lenta (interceptada): 'Carregando…' na 1ª carga e conteúdo apagado na troca de mês."""
+    """API lenta (interceptada): esqueleto na 1ª carga (depois de ~300 ms) e conteúdo apagado na troca de mês."""
     from apoio import AGORA
 
     def atrasar(route):
@@ -116,7 +129,9 @@ def test_primeira_carga_e_troca_de_mes_lenta(page, frontend, demo):
     page.context.clock.set_fixed_time(AGORA)
     page.route("**/dashboard?**", atrasar)
     page.goto(frontend.url)
-    confere(visivel(page.locator(f"{DASH} p", has_text="Carregando…")), "1ª carga: Carregando…")
+    confere(visivel(page.locator(f"{DASH} .esqueleto")), "1ª carga lenta: esqueleto")
+    confere(page.locator(f"{DASH} p", has_text="Carregando…").get_attribute("class") == "oculto-visualmente",
+            "o texto Carregando… fica só para leitor de tela")
     _carregado(page)
     page.locator(f"{DASH} [aria-label='Mês anterior']").click()
     confere("atualizando" in (page.locator(f"{DASH} .dash-conteudo").get_attribute("class") or ""),

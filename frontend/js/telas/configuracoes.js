@@ -8,6 +8,9 @@ document.addEventListener('alpine:init', () => {
   Alpine.data('configuracoes', () => ({
     backup: null, // último GET /backup/status
     fazendoBackup: false,
+    pedindoBackup: false,        // só o pedido que dispara o backup (não o acompanhamento)
+    pedindoBackupLento: false,   // pedido passou de ~300 ms (S2, ADR-037)
+    backupIncerto: false,        // o pedido ficou sem resposta: pode ter começado
     resultadoBackup: '',
     resultadoBackupErro: false,
     falhaLeituraBackup: false,
@@ -17,6 +20,7 @@ document.addEventListener('alpine:init', () => {
       this.$watch(() => this.$store.app.telaAtiva, (tela) => {
         if (tela === 'configuracoes') this.carregarBackup();
       });
+      espera.acompanhar(this, () => this.pedindoBackup, 'pedindoBackupLento');
     },
 
     get versao() {
@@ -77,20 +81,39 @@ document.addEventListener('alpine:init', () => {
     async fazerBackup() {
       if (this.fazendoBackup) return;
       this.fazendoBackup = true;
+      this.backupIncerto = false;
       this.resultadoBackup = '';
       try {
+        this.pedindoBackup = true;
         try {
           await api.executarBackup();
         } catch (erro) {
           // 409: já há um backup rodando; basta acompanhar o que está em andamento
           if (erro.status !== 409) throw erro;
+        } finally {
+          this.pedindoBackup = false;
         }
         await this.acompanharBackup();
       } catch (erro) {
-        this.mostrarResultadoBackup(erro.dados?.erro ?? api.mensagemDeErro(erro), true);
+        this.backupIncerto = api.erroIncerto(erro);
+        this.mostrarResultadoBackup(erro.dados?.erro ?? api.mensagemDeErro(erro, 'backup'), true);
       } finally {
         this.fazendoBackup = false;
       }
+    },
+
+    // Texto do botão: o pedido que dispara o backup só ganha "Fazendo backup…" depois
+    // de ~300 ms; já o backup em si (que dura segundos) mostra na hora (S2)
+    get textoBotaoBackup() {
+      if (this.pedindoBackup) return this.pedindoBackupLento ? 'Fazendo backup…' : 'Fazer backup agora';
+      return this.fazendoBackup ? 'Fazendo backup…' : 'Fazer backup agora';
+    },
+
+    // Depois de um pedido sem resposta: lê de novo o estado (o backup pode ter começado)
+    async recarregarBackup() {
+      this.backupIncerto = false;
+      this.resultadoBackup = '';
+      await this.carregarBackup();
     },
 
     // Consulta o status a cada ~1,5 s até o backup terminar; desiste em ~60 s

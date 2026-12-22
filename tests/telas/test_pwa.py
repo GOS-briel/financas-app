@@ -38,7 +38,12 @@ def test_service_worker_ativo_e_bibliotecas_locais(page, frontend, demo):
     pedidos = []
     page.on("request", lambda r: pedidos.append(r.url))
     _abrir_controlado(page, frontend)
-    estado = page.evaluate("navigator.serviceWorker.ready.then(r => r.active && r.active.state)")
+    # `ready` resolve com o worker ativo, que no WebKit ainda pode estar em "activating":
+    # espera até 5 s pelo estado final (sem isso a conferência corria com o relógio)
+    estado = page.evaluate("""navigator.serviceWorker.ready.then(async (r) => {
+        for (let i = 0; i < 50 && r.active && r.active.state !== 'activated'; i++) await new Promise((f) => setTimeout(f, 100));
+        return r.active && r.active.state;
+    })""")
     confere(estado == "activated", "Service Worker registrado e ativo", estado)
     confere(page.evaluate("navigator.serviceWorker.controller !== null"), "página controlada já na 1ª carga (clients.claim)")
     origens = {urlparse(u).netloc for u in pedidos if u.startswith("http")}

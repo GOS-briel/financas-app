@@ -11,13 +11,14 @@ document.addEventListener('alpine:init', () => {
     dashboard: null,      // GET /dashboard do mesmo mês
     mesCarregado: null,
     carregando: false,
+    carregandoLento: false, // espera passou de ~300 ms (espera.js)
     erro: false,
     sequencia: 0,
     abertos: {},          // chave do grupo -> true/false (o que o usuário mudou)
     itemAtivo: null,      // id do item com "Editar · Apagar" visível
     confirmandoApagar: null,
     ocupado: null,        // id em operação (aceitar / apagar)
-    erroItem: { id: null, texto: '' },
+    erroItem: { id: null, texto: '', incerto: false },
 
     init() {
       this.$watch('$store.app.telaAtiva', (tela) => {
@@ -34,6 +35,11 @@ document.addEventListener('alpine:init', () => {
       this.$watch('$store.app.revisao', () => {
         if (this.$store.app.telaAtiva === 'historico') this.carregar();
       });
+      // Voltou do segundo plano (12.10a): recarrega, e o prazo mostra se o PC caiu
+      this.$watch('$store.app.retorno', () => {
+        if (this.$store.app.telaAtiva === 'historico') this.carregar();
+      });
+      espera.acompanhar(this, () => this.carregando, 'carregandoLento');
       if (this.$store.app.telaAtiva === 'historico') this.carregar();
     },
 
@@ -89,6 +95,9 @@ document.addEventListener('alpine:init', () => {
     },
     get atualizando() {
       return this.dashboard !== null && this.carregando;
+    },
+    get esqueleto() {
+      return this.primeiraCarga && this.carregandoLento;
     },
     get mesVazio() {
       return this.dashboard !== null && this.lancamentos.length === 0;
@@ -156,7 +165,7 @@ document.addEventListener('alpine:init', () => {
       this.limparErroItem();
     },
     limparErroItem() {
-      this.erroItem = { id: null, texto: '' };
+      this.erroItem = { id: null, texto: '', incerto: false };
     },
     editar(l) {
       this.$store.app.editarLancamento(l);
@@ -171,10 +180,17 @@ document.addEventListener('alpine:init', () => {
         await api.categorizar(l.id, l.subcategoria_sugerida.id);
         this.$store.app.revisao++; // recarrega lista + /dashboard (grupos e totais)
       } catch (erro) {
-        this.erroItem = { id: l.id, texto: api.mensagemDeErro(erro) };
+        this.erroItem = { id: l.id, texto: api.mensagemDeErro(erro), incerto: api.erroIncerto(erro) };
       } finally {
         this.ocupado = null;
       }
+    },
+
+    // Depois de uma gravação sem resposta, aqui "Ver Histórico" é recarregar a lista
+    // (já se está no Histórico): mostra se o gasto foi apagado/categorizado de fato
+    verHistorico() {
+      this.limparErroItem();
+      this.carregar();
     },
 
     // DELETE definitivo (ADR-016): a confirmação é inline, sem confirm()
@@ -191,7 +207,7 @@ document.addEventListener('alpine:init', () => {
         this.itemAtivo = null;
         this.$store.app.revisao++;
       } catch (erro) {
-        this.erroItem = { id: l.id, texto: api.mensagemDeErro(erro) };
+        this.erroItem = { id: l.id, texto: api.mensagemDeErro(erro), incerto: api.erroIncerto(erro) };
       } finally {
         this.ocupado = null;
       }

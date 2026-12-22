@@ -346,6 +346,12 @@ body {
   text-align: right;
 }
 
+/* Teto zero com gasto: aviso em laranja, não estouro (ADR-037) */
+.categoria__valor--aviso {
+  color: var(--cor-estado-alerta-texto);
+  font-weight: 600;
+}
+
 .categoria__estouro {
   font-size: 0.8125rem;
   color: var(--cor-estado-estourado-texto);
@@ -926,13 +932,28 @@ body {
   font-weight: 600;
 }
 
-/* Herdado: decidido em outro mês — borda tracejada, valor em segundo plano */
+/* Herdado: decidido em outro mês — tracejado forte (2px), fundo cinza e etiqueta
+   "herdado" (ADR-037). O valor usa um cinza mais escuro que o secundário para
+   manter o contraste AA sobre o fundo cinza. */
 .teto--herdado {
-  border-style: dashed;
+  padding: calc(var(--espaco-sm) - 1px) calc(var(--espaco-md) - 1px);
+  border: 2px dashed var(--cinza-600);
+  background: var(--cinza-100);
 }
 
 .teto--herdado .teto__campo {
-  color: var(--cor-texto-secundario);
+  color: var(--cinza-600);
+}
+
+.etiqueta {
+  display: inline-block;
+  margin-left: var(--espaco-xs);
+  padding: 1px var(--espaco-sm);
+  border: 1px solid var(--cinza-600);
+  border-radius: 999px;
+  color: var(--cinza-700);
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 /* Alterado e não salvo: borda forte (2px, compensada no padding) */
@@ -1086,4 +1107,57 @@ body {
 
 .config__nova {
   width: 100%;
+}
+
+/* ---------- Esqueleto de carregamento (12.10a, ADR-037) ----------
+   Só aparece se a espera passar de ~300 ms (js/util/espera.js). Pulsa em ~1,5 s;
+   parado para quem pediu menos movimento. */
+.esqueleto {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espaco-md);
+}
+
+.esqueleto--grade {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.esqueleto__bloco,
+.esqueleto__linha {
+  border-radius: var(--raio);
+  background: var(--cor-borda);
+  animation: esqueleto-pulso 1.5s ease-in-out infinite;
+}
+
+.esqueleto__bloco {
+  height: 72px;
+}
+
+.esqueleto__bloco--hero {
+  height: 128px;
+}
+
+.esqueleto__bloco--teto {
+  height: 64px;
+}
+
+.esqueleto__linha {
+  height: 20px;
+}
+
+.esqueleto__linha--curta {
+  width: 60%;
+}
+
+@keyframes esqueleto-pulso {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .esqueleto__bloco,
+  .esqueleto__linha {
+    animation: none;
+  }
 }

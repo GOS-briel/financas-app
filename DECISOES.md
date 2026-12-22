@@ -2163,3 +2163,111 @@ Até a 12.8a, cada tela era validada por roteiros headless soltos no scratchpad 
 1. Testes que rodam a cada push trocam a validação manual de cada etapa por uma rede de proteção permanente. Os roteiros da 12.x deixam de se perder.
 2. O demo de verdade testa o contrato com o backend, e os dados fictícios e o backup isolado garantem que nenhum teste toca o banco, o cofre ou o Drive reais.
 3. O WebKit do CI é o mais perto do Safari do iPhone que roda automaticamente. Os limites (SW bloqueado em 5 telas, campo de data, iPhone real) ficam escritos para que cada falha futura tenha explicação conhecida.
+
+---
+
+## ADR-037 — Polimento (12.10a): alerta laranja, teto zero, linha herdada, esqueleto, prazos de rede e "Salvando…" (barra acima do teclado testada e rejeitada)
+
+**Data:** 2026-12-22 (decisões de visual de 01/12 e do iPhone de 18/12; implementação, teste no iPhone e validação)
+**Status:** Decidido
+
+### Contexto
+
+Fechamento visual do app antes do modo escuro (12.10b) e as pendências do teste no iPhone (ADR-034): o teclado escondia os botões do Registrar (ver K2 abaixo: tentamos resolver e **rejeitamos**), o app já aberto demorava a perceber que o PC caiu (o `fetch` não tinha prazo) e o primeiro registro ficou parado sem retorno. Relacionadas: ADR-022 (estados do teto), ADR-027 (estados de tela), ADR-028 (Registrar), ADR-033 (casca e carimbo), ADR-034 (iPhone), ADR-035 (backup) e ADR-036 (testes de tela).
+
+### Decisões
+
+**1 — Alerta em laranja, na mesma família (barra, texto e fundo)**
+- Valores no `variables.css`: fundo `#FFF1E0` e texto/barra `#A8420A` (antes eram amarelos). Vale para todo lugar que usa a cor de alerta: a barra "quase no teto", a faixa de alterações não salvas dos Tetos, o total da fatura que não confere e a faixa do cartão de Backup.
+- **Contraste WCAG (AA) conferido:** texto sobre o fundo **5,48:1** (mínimo 4,5), barra sobre branco **6,09:1** e sobre o trilho cinza **4,83:1** (mínimo 3 para elementos gráficos). Um teste de unidade lê as cores do CSS e falha se algum par cair abaixo disso.
+- "Estourado" continua vermelho. Laranja e vermelho têm brilho parecido; por isso nunca dependem só da cor (cada um traz texto próprio).
+
+**2 — Teto zero**
+- Sem gasto: **"Sem gastos permitidos"**, sem barra e sem porcentagem. Nunca "0% do teto".
+- Com gasto: **"R$ X · teto zero"** em laranja, sem barra e sem a linha "acima do teto".
+- **Isto troca o vermelho de hoje** (antes, teto zero com gasto era "estourado": barra cheia vermelha e "+R$ X acima do teto"). **Motivo (decisão do Gabriel): tratar como aviso, não como estouro.** Quem põe teto zero quer "não gastar nada", e um gasto ali pede atenção, mas não é o mesmo que passar de um limite numérico.
+- Todos os tetos em zero: o Dashboard continua tratando como "sem tetos" (convite "Defina tetos"), porque o total dos tetos é zero. Mantido de propósito (caso raro); reabrir se alguém usar tetos todos zero de verdade.
+
+**3 — Linha herdada (Tetos)**
+- Tracejado forte (2 px, `#525252`), fundo cinza (`#F5F5F5`) e etiqueta **"herdado"**. O valor do campo usa `#525252` (o cinza secundário ficaria abaixo de 4,5:1 sobre o fundo cinza).
+
+**4 — Esqueleto de carregamento**
+- Só depois de **~300 ms** de espera e só na primeira carga (Dashboard, Histórico, Tetos, lista da importação e categorias do Registrar). Pulsa em ~1,5 s e fica **parado** com `prefers-reduced-motion`. O texto "Carregando…" continua, invisível, para leitor de tela.
+- A primeira carga no 4G levou 2,2 a 3,2 s no teste do iPhone, então o esqueleto aparece na prática.
+
+**5 — `requirements.txt` de UTF-16 para UTF-8**
+- UTF-8 sem BOM, CRLF, versões `==` e marcadores de plataforma mantidos. Um teste cobra o formato.
+
+**T2 — Prazo em TODA chamada do `api.js`**
+- Leituras **10 s**, gravações **15 s**, importação do PDF **60 s**. Valores em um bloco único (`PRAZOS_MS`, topo do `api.js`) para ajustar com o uso; um teste trava os valores iniciais. O acompanhamento do backup mantém o limite de 60 s (cada consulta de status é uma leitura de 10 s).
+- Implementado com `AbortController`; o prazo cobre o pedido e a leitura do corpo da resposta.
+
+**M2 — Gravação que estoura o prazo**
+- Mensagem: **"Não deu para confirmar se salvou."** + onde conferir. O formulário continua preenchido.
+  - Gasto (Registrar, Histórico, importação): "Confira no Histórico antes de tentar de novo." + botão **Ver Histórico** (abre o mês do gasto; dentro do próprio Histórico, o botão recarrega a lista).
+  - Tetos: "Recarregue os tetos antes de tentar de novo." + **Recarregar** (a fila de gravação para na primeira dúvida: continuar só repetiria a espera de 15 s).
+  - Criar subcategoria: "Recarregue as categorias…" + **Recarregar**. Backup: "Recarregue o estado do backup…" + **Recarregar**.
+- Leitura que estoura: estado de erro que já existe ("Tentar de novo"), com "O PC não respondeu a tempo".
+
+**Recarga ao voltar do segundo plano**
+- Depois de **5 s** oculto, ao voltar o app recarrega o Dashboard, o Histórico e os Tetos (Tetos **sem perder o que foi digitado**); o Registrar e a Importação não recarregam. O prazo de 10 s mostra o erro se o PC estiver suspenso.
+- O contexto da 12.3 dizia que o Dashboard "recarrega ao ficar visível": isso sempre significou **a tela voltar a ser a ativa** (troca de tela e de mês), nunca o app voltar do segundo plano. O comportamento novo é acréscimo, não conserto de algo perdido.
+
+**S2 — Botão que grava**
+- Bloqueia **na hora** (sem toque duplo); o texto só vira "Salvando…" se a espera passar de ~300 ms (mesma regra do esqueleto).
+
+**R2 — Gravações cobertas (todas)**
+- Registrar (novo e edição, incluindo categorizar importado e nota), criar subcategoria (Registrar e importação), Histórico (aceitar sugestão e apagar), "Desfazer" do aviso, salvar Tetos, importação (importar, categorizar um item, aceitar todas) e o botão "Fazer backup agora" (só o pedido que dispara; o "Fazendo backup…" segue como estava). A prévia da fatura leva o prazo de 60 s, mas não grava: estourar nela não deixa dúvida.
+
+**K2 — Barra de Salvar acima do teclado: implementada, testada no iPhone e REJEITADA**
+- Foi implementada como planejado: no Registrar, com o teclado aberto, uma barra fixa com o resumo da escolha e o Salvar acima do teclado, medindo o `visualViewport`. Nos testes automáticos (com um `visualViewport` falso) tudo passava.
+- No iPhone real (teste com o demo, 22/12) a barra subiu com o teclado, mas com um efeito de **"travar/pular"** que não agradou. **Causa:** o iOS só atualiza o `visualViewport` **ao fim da animação do teclado**; antes disso a barra fica na posição antiga e depois salta para a nova. Não há como acompanhar o teclado quadro a quadro com essa API.
+- **Decisão do Gabriel: remover a K2** e voltar ao modelo anterior (Salvar no fim do formulário, sem barra). O código, o CSS, o arquivo `teclado-virtual.js` (e sua entrada no `PRE_CACHE`) e os testes da barra foram retirados.
+- **A pendência "o teclado esconde o Salvar" fica ACEITA:** com o teclado aberto dá para rolar a tela até o botão (como já era).
+- **Enter no PC não mudou** e agora tem teste que o trava: salva quando o formulário está completo e não faz nada quando falta algo (o botão está desativado).
+
+**Carimbo da casca:** `VERSAO_CACHE` 2026.12.22-1; o arquivo novo `js/util/espera.js` entra no `PRE_CACHE`.
+
+### Alternativas consideradas
+
+- **Prazo único para tudo:** a importação do PDF levaria 60 s também nas leituras, e o PC suspenso demoraria um minuto para ser percebido. Por tipo, o erro sai em 10 s.
+- **Repetir a gravação sozinho depois do prazo:** criaria gasto duplicado se a primeira chegou ao PC. Descartado até existir a chave de idempotência (12.8c).
+- **Esqueleto imediato:** piscaria em toda carga rápida. Por isso a regra dos 300 ms.
+- **K1 — rolar sozinho até o Salvar ao focar um campo:** não foi tentada; é a alternativa mais simples se a pendência do teclado voltar a incomodar (o risco é a tela "pular" ao focar, o mesmo tipo de efeito que rejeitou a K2).
+- **K3 — Salvar perto do campo de valor** (por exemplo, o botão logo abaixo do valor, antes das categorias): não foi tentada; muda a ordem do formulário (valor → categoria → data), e a meta é salvar em menos de 10 s.
+- **Recarregar sempre ao voltar do segundo plano (sem mínimo):** trocas rápidas de app disparariam consultas à toa; os 5 s evitam isso.
+
+### Trade-offs aceitos
+
+- **O M2 não evita a duplicata.** Depois do prazo o gasto pode ter sido salvo; a tela só avisa e leva a conferir. A solução definitiva é a chave de idempotência da **12.8c**.
+- **Prazos iniciais (10/15/60 s) a ajustar pelo uso.** No 4G fraco, 10 s pode dar alarme falso; no outro extremo, 15 s é a espera máxima de quem grava com o PC caído.
+- **Depois de "Ver Histórico", o formulário do Registrar abre limpo** ao voltar (não restauramos o rascunho: restaurar poderia levar a salvar duas vezes o gasto que, afinal, tinha sido salvo).
+- **Laranja e vermelho próximos para quem tem daltonismo:** mitigado com textos diferentes, não eliminado.
+- **A recarga ao voltar do segundo plano faz uma consulta a mais** (ao reabrir o app); não interrompe o que está sendo digitado, mas mostra o erro de rede mesmo que o usuário só queira olhar a tela.
+- **O teclado do celular continua podendo esconder o botão Salvar** (pendência aceita; dá para rolar). Ver a K2 rejeitada e as alternativas K1 e K3.
+- **Pendência conhecida:** intermitências nos testes de tela, quase todas no WebKit, sem causa identificada; passam isoladas; corrigidas só as leituras cedo demais no Desfazer e no estado do SW.
+- O cache do app (casca) muda: quem já tem o app recebe o aviso de versão nova.
+
+### Reabrir se
+
+- **12.8c (chave de idempotência):** aí o M2 passa a repetir com segurança em vez de pedir conferência.
+- **Reclamações de alarme falso no 4G** (prazos curtos demais): subir 10/15 s.
+- **Reclamações de que o teclado atrapalha o Salvar:** tentar a **K1** (rolar sozinho até o Salvar ao focar) ou a **K3** (Salvar perto do campo de valor). Reabrir a barra fixa (K2) só se o iOS passar a atualizar o `visualViewport` durante a animação do teclado.
+- **Se a mesma intermitência aparecer 2 vezes no CI, investigar a causa (não aumentar prazos nem repetir até passar).**
+- Alguém usar teto zero em todas as categorias (hoje cai no convite "Defina tetos").
+- 12.10b (modo escuro): o laranja e os cinzas precisam de novos pares de contraste.
+
+### Validação
+
+- **pytest (backend e unidades):** **555 passaram, 0 ignorados**, cobertura **98,5%** (os testes de tela são outra execução).
+- **Testes de tela (Chromium e WebKit, como no CI):** última rodada completa: **136 passaram, 2 ignorados de propósito** (só no Chromium), **0 falhas**. As rodadas anteriores desta etapa tiveram, a cada vez, 1 ou 2 intermitências **diferentes** (todas no WebKit ou na preparação do demo, passando isoladas); as causas encontradas foram leituras do DOM cedo demais, corrigidas para esperar (`Desfazer` do Registrar e estado do Service Worker). Novos em `tests/telas/test_polimento.py`: prazo estourado numa gravação (M2, formulário preenchido, Ver Histórico) e numa leitura (erro e Tentar de novo), nos Tetos (fila para), no apagar do Histórico, em criar subcategoria e no backup; "Salvando…" só depois de ~300 ms (e nunca com API rápida); esqueleto só depois de ~300 ms, nunca com carga rápida, parado com movimento reduzido; teto zero com e sem gasto; linha herdada; cores de alerta; Enter no PC; recarga ao voltar do segundo plano (Dashboard, Histórico, Tetos preservando o digitado, Registrar sem recarregar, troca rápida ignorada, PC suspenso com erro dentro do prazo).
+- **Contraste e prazos:** testes de unidade sobre o CSS e sobre o texto do `api.js`; `requirements.txt` em UTF-8 (teste de formato, `pip install --dry-run` e `pip check`).
+- **Banco real:** hash do `financas.db` idêntico antes e depois; testes e demo só com bancos temporários.
+- **iPhone (22/12, com o demo, pelo Tailscale):** aviso de versão nova e atualização OK; cores laranja, teto zero e "Sem gastos permitidos" OK; linhas herdadas OK; salvar OK; **PC suspenso:** gravação → mensagem de dúvida ("Não deu para confirmar se salvou…") com o formulário preenchido e botão Ver Histórico OK; **voltar do segundo plano** com o PC suspenso → erro com "Tentar de novo" dentro do prazo OK. **Barra K2 (passos 4 e 5): subiu com o teclado, mas com efeito de travar/pular; rejeitada e removida.**
+
+### Justificativa
+
+1. Sem prazo, o app não distingue "PC caído" de "rede lenta": um prazo por tipo dá erro rápido nas leituras e, nas gravações, uma frase honesta ("não deu para confirmar") em vez de afirmar sucesso ou falha.
+2. Esperar 300 ms antes de qualquer sinal de espera evita piscadas e respostas rápidas parecerem instáveis; bloquear o botão na hora evita o toque duplo.
+3. A barra fixa acima do teclado foi tentada e rejeitada com o aparelho na mão; a pendência do teclado fica aceita e as alternativas ficam registradas, em vez de manter um efeito que incomoda.
+4. Cores, contraste e formato do `requirements.txt` ficam travados por testes, para que uma troca futura (modo escuro) seja uma decisão consciente.

@@ -15,10 +15,17 @@ document.addEventListener('alpine:init', () => {
     categorias: [],
     tetos: [],
     carregando: false,
+    carregandoLento: false, // dados base passaram de ~300 ms (esqueleto das categorias)
     erroApi: null,
     // Sobe quando um lançamento muda fora do Dashboard (ex.: Desfazer):
     // o Dashboard observa e recarrega (ADR-028)
     revisao: 0,
+    // Sobe quando o app volta do segundo plano depois de um tempo (12.10a): Dashboard,
+    // Histórico e Tetos observam e recarregam. Sem isso, o app reaberto mostraria
+    // dados velhos e nem perceberia que o PC caiu.
+    retorno: 0,
+    // Menos tempo oculto que isto (troca rápida de app) não recarrega. Ajustável (e usado pelos testes).
+    segundosOcultoParaRecarregar: 5,
     // Aviso temporário global: { texto, lancamentoId } — lancamentoId habilita "Desfazer"
     aviso: null,
     desfazendo: false,
@@ -41,6 +48,23 @@ document.addEventListener('alpine:init', () => {
     // O Alpine chama init() do store automaticamente, logo após registrá-lo
     init() {
       this.carregarDadosBase();
+      this.vigiarRetornoDoSegundoPlano();
+    },
+
+    // Voltou a ficar visível depois de segundosOcultoParaRecarregar ou mais:
+    // as telas de leitura recarregam (o prazo de 10 s do api.js mostra o erro se o
+    // PC estiver suspenso). performance.now(): não depende do relógio do sistema.
+    vigiarRetornoDoSegundoPlano() {
+      let ocultoDesde = null;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          ocultoDesde = performance.now();
+          return;
+        }
+        const ficouOculto = ocultoDesde === null ? 0 : (performance.now() - ocultoDesde) / 1000;
+        ocultoDesde = null;
+        if (ficouOculto >= this.segundosOcultoParaRecarregar) this.retorno++;
+      });
     },
 
     get rotuloMes() {
@@ -116,6 +140,8 @@ document.addEventListener('alpine:init', () => {
 
     async carregarDadosBase() {
       this.carregando = true;
+      this.carregandoLento = false;
+      const relogio = setTimeout(() => { this.carregandoLento = this.carregando; }, espera.ATRASO_MS);
       this.erroApi = null;
       try {
         [this.categorias, this.tetos] = await Promise.all([
@@ -125,7 +151,9 @@ document.addEventListener('alpine:init', () => {
       } catch (erro) {
         this.registrarErro(erro);
       } finally {
+        clearTimeout(relogio);
         this.carregando = false;
+        this.carregandoLento = false;
       }
     },
 
@@ -174,9 +202,13 @@ document.addEventListener('alpine:init', () => {
     registrarErro(erro) {
       console.error('[financas]', erro);
       // fetch lança TypeError quando não alcança o servidor (backend desligado, CORS)
-      this.erroApi = erro instanceof TypeError
-        ? 'Não foi possível conectar à API. O PC está ligado e o Finanças iniciado?'
-        : erro.message;
+      if (erro instanceof TypeError) {
+        this.erroApi = 'Não foi possível conectar à API. O PC está ligado e o Finanças iniciado?';
+      } else if (erro.prazoEsgotado && !erro.incerto) {
+        this.erroApi = 'O PC não respondeu a tempo. O PC está ligado e o Finanças iniciado?';
+      } else {
+        this.erroApi = api.mensagemDeErro(erro);
+      }
     },
   });
 });

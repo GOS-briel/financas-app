@@ -23,8 +23,11 @@
 
   --vermelho-light: #FDECEC;
   --vermelho-dark: #B42318;
-  --amarelo-light: #FEF6E0;
-  --amarelo-dark: #8A6100;
+  /* Alerta em laranja (12.10a, ADR-037). Contraste WCAG conferido por
+     tests/unit/test_contraste_cores.py: texto sobre o fundo 5,48:1 (AA pede 4,5);
+     barra sobre branco 6,09:1 e sobre o trilho cinza 4,83:1 (pede 3). */
+  --laranja-light: #FFF1E0;
+  --laranja-dark: #A8420A;
   --verde-light: #EAF7EE;
   --verde-dark: #1E7B3B;
 
@@ -42,8 +45,8 @@
   /* Estados do teto (ADR-022): fundo + texto */
   --cor-estado-estourado: var(--vermelho-light);
   --cor-estado-estourado-texto: var(--vermelho-dark);
-  --cor-estado-alerta: var(--amarelo-light);
-  --cor-estado-alerta-texto: var(--amarelo-dark);
+  --cor-estado-alerta: var(--laranja-light);
+  --cor-estado-alerta-texto: var(--laranja-dark);
   --cor-estado-folgado: var(--verde-light);
   --cor-estado-folgado-texto: var(--verde-dark);
 
