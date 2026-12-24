@@ -162,6 +162,7 @@ Se, no meio do caminho, aparecer algo que mude uma decisão do briefing, **pare 
 
 - O frontend **exibe, não recalcula**: valores e ordenação vêm prontos do backend.
 - Cores só pelas variáveis das camadas **tema** e **categorias** do `variables.css` (nunca as primitivas direto).
+- **Modo escuro (ADR-038):** `js/tema.js` (síncrono no `<head>`, antes do CSS) põe `data-tema="claro|escuro"` e `data-preto="true"` no `<html>`; o CSS só redefine as variáveis da camada tema, em três blocos (`:root`, escuro, preto total), sem `@media` de tema (o Automático também é resolvido no `tema.js`). A escolha mora no `localStorage` de cada aparelho (`financas.aparencia`, `financas.escuroPretoTotal`), nunca no servidor. Cor nova: criar a variável nos três blocos e o par de contraste em `tests/unit/test_contraste_cores.py` (`python tests/unit/test_contraste_cores.py` imprime a tabela). Os testes de tela rodam sempre no claro (`color_scheme: light` no conftest); só `test_tema.py` troca de modo. Em `chega_a` passe uma **expressão**, não uma função (`!!(função)` é sempre verdadeiro).
 - Formatação sempre por `window.formatar` (dinheiro, percentual arredondado para baixo, datas, mês).
 - Chamadas à API sempre por `window.api`.
 - Estados de tela distintos: primeira carga, atualização, erro (com "Tentar de novo") e vazio.

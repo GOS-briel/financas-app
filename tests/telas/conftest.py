@@ -46,6 +46,10 @@ def browser_context_args(browser_context_args):
     return {
         **browser_context_args,
         "locale": "pt-BR",
+        # 12.10b (ADR-038): os testes de tela existentes rodam SEMPRE no modo claro, sem
+        # depender do modo do navegador ou do Windows (cada teste tem contexto e
+        # localStorage novos). Só o test_tema.py troca de modo.
+        "color_scheme": "light",
         "timezone_id": FUSO,
         "viewport": {"width": 520, "height": 900},
         "service_workers": "allow",

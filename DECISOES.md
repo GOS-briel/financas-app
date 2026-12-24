@@ -2271,3 +2271,166 @@ Fechamento visual do app antes do modo escuro (12.10b) e as pendências do teste
 2. Esperar 300 ms antes de qualquer sinal de espera evita piscadas e respostas rápidas parecerem instáveis; bloquear o botão na hora evita o toque duplo.
 3. A barra fixa acima do teclado foi tentada e rejeitada com o aparelho na mão; a pendência do teclado fica aceita e as alternativas ficam registradas, em vez de manter um efeito que incomoda.
 4. Cores, contraste e formato do `requirements.txt` ficam travados por testes, para que uma troca futura (modo escuro) seja uma decisão consciente.
+
+## ADR-038 — Modo escuro (12.10b): Automático / Claro / Escuro, "preto total", escolha por aparelho e paleta com contraste conferido
+
+**Data:** 2026-12-24 (decisões de 25/11 e 23/12; implementação, teste no PC e no iPhone e validação)
+**Status:** Decidido
+
+### Contexto
+
+Último item visual antes do uso diário: o app só tinha o modo claro. Requisitos do Gabriel (25/11): padrão **Automático** (segue o aparelho), escolha manual em Configurações, variante **"preto total"** em todas as telas e barra de status acompanhando o modo. Relacionadas: ADR-033 (casca e carimbo), ADR-034 (iPhone), ADR-036 (testes de tela) e ADR-037 (cores de alerta e contraste, que previu "o laranja e os cinzas precisam de novos pares de contraste").
+
+### Decisões
+
+**A2 — Configurações → "Aparência"**
+- Seletor de 3 opções: **Automático | Claro | Escuro**, mais a chave **"Escuro em preto total"**. A chave define **qual** escuro vale sempre que o app estiver escuro (inclusive no Automático). Texto de apoio: "Automático segue o iPhone ou o Windows."
+- A mudança vale **na hora**, sem recarregar. No Automático, se o aparelho trocar de modo com o app aberto, o app troca junto.
+
+**C1 — Preto total**
+- Fundo e cartões ficam no **mesmo `#000000`**; os cartões se separam só por **bordas finas** (`#333333`).
+
+**D1 — Avisos no escuro**
+- Fundo escuro tingido + texto claro (laranja e vermelho; também verde para "folgado"). **Sem fundos pastel claros.** No preto total o fundo do aviso é preto e **a borda carrega a cor**.
+
+**E1 — Escolha guardada por aparelho**
+- `localStorage` (`financas.aparencia` = auto/claro/escuro e `financas.escuroPretoTotal`), sempre com `try/catch`: se a leitura ou a escrita falhar, vale o Automático. **Nada vai ao backend nem ao banco.**
+
+**Como funciona (implementação)**
+- **`js/tema.js`**, síncrono no `<head>`, **antes do CSS**: decide o modo e grava `data-tema="claro|escuro"` e `data-preto="true"` no `<html>` antes de qualquer pintura, evitando o "clarão do tema errado" dentro do app. Expõe `window.tema` (obter, definirModo, definirPreto, aplicar) e escuta `matchMedia('(prefers-color-scheme: dark)')`.
+- **CSS:** variáveis em 3 blocos (`:root` claro, `html[data-tema="escuro"]`, `html[data-tema="escuro"][data-preto="true"]`), **sem `@media` de tema** (só uma fonte de verdade). `color-scheme` por modo (barras de rolagem e campos nativos acompanham).
+- **`theme-color`:** duas tags com `media` (claro/escuro) para o Automático; na escolha manual o JS remove o `media` e fixa a cor. A barra é `#000000` nos três modos (decisão do Gabriel: manter a barra preta no claro).
+- **Manifest:** `theme_color` `#000000` e `background_color` `#FFFFFF` (valores do modo claro; o manifest é estático e não pode seguir a escolha do aparelho).
+- **Novos papéis de cor:** `--cor-cartao`, `--cor-barra`, `--cor-borda-campo`, `--cor-herdado-*`, `--cor-etiqueta-texto` e `--cor-estado-*-borda`. Os estados de alerta usam `box-shadow: inset` como borda, que no claro é transparente e no preto total leva a cor.
+- **Carimbo:** `VERSAO_CACHE` 2026.12.23-1; `js/tema.js` entra no `PRE_CACHE`.
+
+**Paleta final** (primárias novas no `variables.css`)
+- Escuro: fundo `#121212`, cartão `#1A1A1A`, borda `#2C2C2C`, texto `#EDEDED`, secundário `#A3A3A3`, borda de campo `#737373`.
+- Alerta (laranja): texto/barra `#FDBA74`, fundo `#2A1A0C`. Estourado (vermelho): `#FCA5A5` / `#2A1212`. Folgado (verde): `#86EFAC` / `#0F2A18`. Herdado: fundo `#262626`, valor/etiqueta `#D4D4D4`, tracejado `#A3A3A3`.
+- Preto total: fundo e cartão `#000000`, borda `#333333`, fundo dos avisos `#000000` (borda na cor do aviso), herdado `#1A1A1A`.
+- Botão principal e ícone ativo: `#EDEDED` (texto do botão sobre ele: `#121212` no escuro, `#000000` no preto).
+- **Cores que mudaram em relação à paleta de partida aprovada, e o motivo de cada uma:**
+  1. **Barra de alerta e de estourado = a mesma cor do texto** (`#FDBA74` e `#FCA5A5`), sem os `#FB923C` e `#F87171` à parte. Motivo: um conjunto de variáveis só por estado; os contrastes da barra ficaram altos (7,4 a 8,3 contra o trilho).
+  2. **Cartão só `#1A1A1A`** (sem o `#1E1E1E`). Motivo: um único tom de cartão; texto/cartão 14,9:1.
+  3. **Borda de campo nova, `#737373`** (`--cor-borda-campo`), em campos, pílulas, categorias e linha do valor. Motivo: a borda de cartão `#2C2C2C` não chega a 3:1 e o campo some; a nova dá 3,95 (fundo) e 3,67 (cartão) no escuro e 4,43 no preto (mínimo 3:1 para elementos gráficos). Aprovada no plano.
+  4. **Pares escuros novos de "folgado" (`#86EFAC` / `#0F2A18`) e "herdado" (fundo `#262626`, valor `#D4D4D4`, tracejado `#A3A3A3`; no preto, fundo `#1A1A1A`)**, que não estavam na paleta. Motivo: sem eles a barra verde e a linha herdada dos Tetos continuariam com as cores do modo claro.
+  5. **Preto total: fundo dos avisos `#000000` com a borda na cor do aviso.** Motivo: a regra C1/D1 (sem blocos de cor sobre o preto); a borda mantém o contraste de 11,1 a 15,0.
+
+**Tabela de contraste (WCAG; mínimo 4,5 para texto e 3 para elementos gráficos).** Gerada por `python tests/unit/test_contraste_cores.py`, que lê o CSS; os mesmos pares são travados pelo teste de unidade (69 casos).
+
+| Par | Modo | Contraste | Mínimo |
+|---|---|---|---|
+| texto / fundo (#000000 / #FFFFFF) | claro | 21.00 | 4.5 |
+| texto / fundo (#EDEDED / #121212) | escuro | 16.00 | 4.5 |
+| texto / fundo (#EDEDED / #000000) | preto | 17.94 | 4.5 |
+| texto / cartão (#000000 / #FFFFFF) | claro | 21.00 | 4.5 |
+| texto / cartão (#EDEDED / #1A1A1A) | escuro | 14.87 | 4.5 |
+| texto / cartão (#EDEDED / #000000) | preto | 17.94 | 4.5 |
+| secundário / fundo (#737373 / #FFFFFF) | claro | 4.74 | 4.5 |
+| secundário / fundo (#A3A3A3 / #121212) | escuro | 7.43 | 4.5 |
+| secundário / fundo (#A3A3A3 / #000000) | preto | 8.33 | 4.5 |
+| secundário / cartão (#737373 / #FFFFFF) | claro | 4.74 | 4.5 |
+| secundário / cartão (#A3A3A3 / #1A1A1A) | escuro | 6.90 | 4.5 |
+| secundário / cartão (#A3A3A3 / #000000) | preto | 8.33 | 4.5 |
+| secundário / barra inferior (#737373 / #FFFFFF) | claro | 4.74 | 4.5 |
+| secundário / barra inferior (#A3A3A3 / #000000) | escuro | 8.33 | 4.5 |
+| secundário / barra inferior (#A3A3A3 / #000000) | preto | 8.33 | 4.5 |
+| ícone ativo / barra inferior (#000000 / #FFFFFF) | claro | 21.00 | 4.5 |
+| ícone ativo / barra inferior (#EDEDED / #000000) | escuro | 17.94 | 4.5 |
+| ícone ativo / barra inferior (#EDEDED / #000000) | preto | 17.94 | 4.5 |
+| texto do botão / botão (#FFFFFF / #000000) | claro | 21.00 | 4.5 |
+| texto do botão / botão (#121212 / #EDEDED) | escuro | 16.00 | 4.5 |
+| texto do botão / botão (#000000 / #EDEDED) | preto | 17.94 | 4.5 |
+| alerta: texto / fundo (#A8420A / #FFF1E0) | claro | 5.48 | 4.5 |
+| alerta: texto / fundo (#FDBA74 / #2A1A0C) | escuro | 9.95 | 4.5 |
+| alerta: texto / fundo (#FDBA74 / #000000) | preto | 12.45 | 4.5 |
+| estourado: texto / fundo (#B42318 / #FDECEC) | claro | 5.76 | 4.5 |
+| estourado: texto / fundo (#FCA5A5 / #2A1212) | escuro | 9.27 | 4.5 |
+| estourado: texto / fundo (#FCA5A5 / #000000) | preto | 11.06 | 4.5 |
+| folgado: texto / fundo (#1E7B3B / #EAF7EE) | claro | 4.82 | 4.5 |
+| folgado: texto / fundo (#86EFAC / #0F2A18) | escuro | 10.96 | 4.5 |
+| folgado: texto / fundo (#86EFAC / #000000) | preto | 14.96 | 4.5 |
+| alerta: barra / trilho (#A8420A / #E5E5E5) | claro | 4.83 | 3 |
+| alerta: barra / trilho (#FDBA74 / #2C2C2C) | escuro | 8.28 | 3 |
+| alerta: barra / trilho (#FDBA74 / #333333) | preto | 7.49 | 3 |
+| estourado: barra / trilho (#B42318 / #E5E5E5) | claro | 5.22 | 3 |
+| estourado: barra / trilho (#FCA5A5 / #2C2C2C) | escuro | 7.36 | 3 |
+| estourado: barra / trilho (#FCA5A5 / #333333) | preto | 6.66 | 3 |
+| folgado: barra / trilho (#1E7B3B / #E5E5E5) | claro | 4.22 | 3 |
+| folgado: barra / trilho (#86EFAC / #2C2C2C) | escuro | 9.95 | 3 |
+| folgado: barra / trilho (#86EFAC / #333333) | preto | 9.00 | 3 |
+| barra normal / trilho (#000000 / #E5E5E5) | claro | 16.67 | 3 |
+| barra normal / trilho (#EDEDED / #2C2C2C) | escuro | 11.93 | 3 |
+| barra normal / trilho (#EDEDED / #333333) | preto | 10.79 | 3 |
+| alerta: barra / fundo (#A8420A / #FFFFFF) | claro | 6.09 | 3 |
+| alerta: barra / fundo (#FDBA74 / #121212) | escuro | 11.11 | 3 |
+| alerta: barra / fundo (#FDBA74 / #000000) | preto | 12.45 | 3 |
+| estourado: barra / fundo (#B42318 / #FFFFFF) | claro | 6.57 | 3 |
+| estourado: barra / fundo (#FCA5A5 / #121212) | escuro | 9.87 | 3 |
+| estourado: barra / fundo (#FCA5A5 / #000000) | preto | 11.06 | 3 |
+| herdado: valor / fundo (#525252 / #F5F5F5) | claro | 7.17 | 4.5 |
+| herdado: valor / fundo (#D4D4D4 / #262626) | escuro | 10.21 | 4.5 |
+| herdado: valor / fundo (#D4D4D4 / #1A1A1A) | preto | 11.74 | 4.5 |
+| herdado: etiqueta / fundo (#404040 / #F5F5F5) | claro | 9.51 | 4.5 |
+| herdado: etiqueta / fundo (#D4D4D4 / #262626) | escuro | 10.21 | 4.5 |
+| herdado: etiqueta / fundo (#D4D4D4 / #1A1A1A) | preto | 11.74 | 4.5 |
+| herdado: tracejado / fundo (#525252 / #F5F5F5) | claro | 7.17 | 3 |
+| herdado: tracejado / fundo (#A3A3A3 / #262626) | escuro | 6.00 | 3 |
+| herdado: tracejado / fundo (#A3A3A3 / #1A1A1A) | preto | 6.90 | 3 |
+| borda do campo / fundo (#737373 / #121212) | escuro | 3.95 | 3 |
+| borda do campo / fundo (#737373 / #000000) | preto | 4.43 | 3 |
+| borda do campo / cartão (#737373 / #1A1A1A) | escuro | 3.67 | 3 |
+| borda do campo / cartão (#737373 / #000000) | preto | 4.43 | 3 |
+| alerta: borda / fundo (preto total) (#FDBA74 / #000000) | preto | 12.45 | 3 |
+| estourado: borda / fundo (preto total) (#FCA5A5 / #000000) | preto | 11.06 | 3 |
+| folgado: borda / fundo (preto total) (#86EFAC / #000000) | preto | 14.96 | 3 |
+
+**Testes**
+- **Testes de tela existentes (13.1 e 12.10a) fixados no modo claro:** `color_scheme: "light"` no `conftest.py` e `localStorage` limpo, para não dependerem do modo do navegador ou do Windows. **Só o `test_tema.py` troca de modo.**
+- **`tests/telas/test_tema.py` (11 testes por navegador):** padrão Automático em claro; Automático segue o sistema (ao abrir e com o app aberto); `theme-color`; seletor vale na hora e sobrevive ao recarregar; Claro manual ignora o sistema escuro; chave do preto total (na hora, no Automático, persistência, desligar); **tema já no `<html>` antes do CSS** (observador de DOM; manual e automático); `localStorage` que falha; passada por Configurações, Dashboard, Registrar, Histórico e Tetos em escuro e preto, conferindo cores computadas.
+- **Unidade:** contraste ampliado aos 3 modos; manifest e duas tags `theme-color`; `tema.js` antes do CSS e sem `defer`.
+
+### Alternativas consideradas
+
+- **A1 — 4 opções no seletor** (Automático, Claro, Escuro, Preto total): mistura "qual modo" com "qual escuro" e esconderia o preto total para quem usa o Automático. Com a chave separada, o preto total vale também no Automático.
+- **A3 — sem cinza escuro, só preto total:** simples, mas cansa a vista em telas LCD e exagera o brilho dos textos; o cinza `#121212` é o padrão da maioria dos apps.
+- **C2 — cartões quase pretos sobre fundo preto** (por exemplo `#0A0A0A`): diferença imperceptível em muitas telas; a borda fina é mais clara que a diferença de tom.
+- **D2 — manter fundos claros nos avisos:** "bloco de luz" no meio da tela escura, ofuscante à noite e contrário ao propósito do modo.
+- **E2 — guardar a escolha no servidor:** acompanharia o usuário entre aparelhos, mas exige coluna/tabela no banco, uma chamada à rede antes de pintar a primeira tela (atrasa a abertura ou piscaria o tema errado) e a escolha de aparência não afeta os dados.
+- **Barras de alerta mais saturadas** (`#FB923C`, `#F87171`): descartadas para manter uma única cor por estado; reabrir se parecerem apagadas.
+
+### Trade-offs aceitos
+
+- **A escolha não acompanha entre aparelhos (E1):** cada aparelho (iPhone, cada navegador do PC) guarda a sua. Limpar os dados do site volta ao Automático.
+- **Clarão branco ao abrir o app do zero com o modo escuro (medido no iPhone, 24/12):** aparece tanto na escolha manual quanto no Automático. **Causa provável:** o iOS usa o `background_color` do manifest (`#FFFFFF`) na abertura, antes de qualquer código do app rodar; é coerente com o teste no iPhone, **mas não foi verificado com a cor trocada**. **Decisão do Gabriel: aceitar (opção a)** e registrar. Dentro do app não há clarão (o tema é aplicado antes do CSS).
+- **Barra de cor = cor do texto de alerta** (sem tom à parte): menos variáveis, barras um pouco mais claras que o ideal para quem prefere cores saturadas.
+- **Manifest em claro:** quem usa o app no modo escuro vê o `background_color` claro só na abertura (o item do clarão acima).
+- **Pendência conhecida (herdada da ADR-037):** intermitências nos testes de tela, quase todas no WebKit, sem causa identificada; passam isoladas. Nesta etapa a única intermitência encontrada era erro **meu** no `test_tema.py` (passei uma função para `chega_a`, que espera uma expressão), corrigido e avisado no `CLAUDE.md`.
+- **Nova intermitência medida (atualiza a pendência da ADR-037):** `test_manifest_valido_e_instalavel[chromium]` (`tests/telas/test_pwa.py`), que abre um **perfil persistente do Edge**; a espera de ativação do Service Worker (`_abrir_controlado`, linha 22) estoura os 30 s. Medido em 24/12: **2 falhas em 15 execuções isoladas na `main` fe67a9f** (sem nenhuma mudança desta etapa) e **2 na branch** (1 na rodada completa de telas e 1 em 10 execuções do arquivo); passa isolado. **Causa não identificada**; não é do modo escuro. Por isso não foi alterado prazo nem feito retry.
+
+### Reabrir se
+
+- **Ícone definitivo (decisão D4 da 12.8a):** quando o Gabriel criar o ícone definitivo, **desenhar também uma tela de abertura própria** (com a logo ou uma mensagem) que **substitua o clarão por uma abertura intencional**. Etapa visual ainda a estruturar.
+- **O clarão incomodar antes disso**, alternativas já levantadas: **(b)** imagens de abertura escuras (`apple-touch-startup-image`): frágeis por exigirem um arquivo por tamanho de iPhone, e provavelmente só seguiriam o sistema, não a escolha manual; **(c)** abertura escura para todos (`background_color` escuro no manifest): troca o problema por um **clarão inverso** para quem usa o claro.
+- **Barra de status deixar de seguir a escolha manual** em uma versão futura do iOS (hoje validada; ver Validação).
+- **`test_manifest_valido_e_instalavel[chromium]` falhar no CI:** investigar a causa (perfil persistente do Edge e ativação do Service Worker); não aumentar o prazo de 30 s nem repetir até passar.
+- **Se a mesma intermitência aparecer 2 vezes no CI, investigar a causa (não aumentar prazos nem repetir até passar).**
+- Barras de alerta parecerem apagadas no escuro (adotar tons mais saturados e conferir o contraste).
+- Novas cores no app: precisam de variável nos 3 blocos e de par de contraste no teste (regra no `CLAUDE.md`).
+
+### Validação
+
+- **pytest (backend e unidades):** **620 passaram, 80 desmarcados** (testes de tela são outra execução), cobertura **98,48%**. Eram 555 na ADR-037: os **65 novos** são só dos dois arquivos de unidade (118 testes coletados contra 53 antes): o teste de contraste parametrizado nos 3 modos e os testes de casca/manifest e de `tema.js` antes do CSS.
+- **Testes de tela (Chromium e WebKit, como no CI):** **158 passaram, 2 ignorados de propósito, 0 falhas** na primeira rodada completa.
+- **Banco real:** hash do `financas.db` idêntico antes e depois; testes e demo só com bancos temporários.
+- **iPhone (com o demo, pelo Tailscale, 24/12):** aviso de versão nova e atualização OK; Aparência com Automático, chave desligada e texto de apoio OK; escuro manual e preto total legíveis em todas as telas, cartões só com borda e avisos com borda colorida; Automático troca junto com o iPhone sem recarregar.
+- **Barra de status (risco 1): validada no iPhone.** No app instalado ela **acompanha a escolha manual nos dois sentidos**: iPhone claro + app Escuro → relógio e bateria brancos e legíveis; iPhone escuro + app Claro → também correto. Nada a mudar.
+- **Clarão branco ao abrir do zero (risco 2): confirmado** no escuro (manual e Automático) e **aceito** (ver Trade-offs).
+- **PC (Windows claro/escuro):** Automático acompanha o Windows com o app aberto; Claro e Escuro manuais prevalecem; preto total persiste depois de fechar e reabrir o navegador.
+
+### Justificativa
+
+1. Separar "qual modo" (3 opções) de "qual escuro" (chave) cobre o Automático e o preto total sem multiplicar opções.
+2. Aplicar o tema num script síncrono antes do CSS elimina o clarão do tema errado dentro do app, e um único conjunto de variáveis em 3 blocos mantém uma só fonte de verdade.
+3. Guardar a escolha por aparelho (E1) não toca no backend nem no banco e é imediato; a perda entre aparelhos é pequena frente ao custo do servidor (E2).
+4. Os 3 modos têm todos os pares de cor conferidos pelo teste de contraste, e a barra de status foi validada no aparelho real; o que o iOS não permite (clarão de abertura) ficou registrado com um caminho de evolução (tela de abertura própria).

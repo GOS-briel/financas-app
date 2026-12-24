@@ -3,10 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- Barra do sistema PRETA (= --cor-primaria) e abertura BRANCA (= --cor-fundo),
-       os mesmos valores do manifest.json. PROVISÓRIO: na 12.10 entra o modo escuro
-       e a barra passa a acompanhar o modo (ADR-033). -->
-  <meta name="theme-color" content="#000000">
+  <!-- Barra do sistema (ADR-033 e ADR-038): preta nos três modos. Duas tags, uma por
+       modo do sistema (Automático); na escolha manual o js/tema.js troca as duas.
+       O manifest.json guarda os valores do modo CLARO (preto e branco). -->
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: light)" data-modo="claro">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" data-modo="escuro">
+  <!-- Modo claro/escuro (ADR-038): síncrono e ANTES do CSS, para não piscar o tema errado -->
+  <script src="js/tema.js"></script>
   <title>Finanças</title>
 
   <!-- PWA (ADR-033): manifest, ícones e tags do iPhone. Ícones em icons/LEIAME.md -->
@@ -407,6 +410,26 @@
           </button>
         </li>
       </ul>
+
+      <!-- Aparência (ADR-038): a escolha fica só neste aparelho -->
+      <section class="cartao config__aparencia" aria-labelledby="titulo-aparencia">
+        <h2 id="titulo-aparencia" class="config__titulo">Aparência</h2>
+        <fieldset class="segmentado" role="radiogroup" aria-labelledby="titulo-aparencia">
+          <template x-for="opcao in opcoesAparencia" :key="opcao.valor">
+            <label class="segmentado__opcao">
+              <input type="radio" name="aparencia" :value="opcao.valor" :checked="aparencia === opcao.valor"
+                     @change="escolherAparencia(opcao.valor)">
+              <span x-text="opcao.rotulo"></span>
+            </label>
+          </template>
+        </fieldset>
+        <p class="texto-secundario texto-pequeno">Automático segue o iPhone ou o Windows.</p>
+        <label class="config__chave">
+          <span>Escuro em preto total</span>
+          <input type="checkbox" role="switch" :checked="pretoTotal" @change="escolherPreto($event.target.checked)">
+        </label>
+        <p class="texto-secundario texto-pequeno">Vale sempre que o app estiver escuro, inclusive no Automático. A escolha fica só neste aparelho.</p>
+      </section>
 
       <!-- Backup do banco (ADR-035) -->
       <section class="cartao config__backup" aria-labelledby="titulo-backup">

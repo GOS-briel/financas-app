@@ -1,7 +1,8 @@
 /*
  * Variáveis em 3 camadas (ADR-026):
  *   1. BASE       — cores primitivas, nunca usadas direto nos componentes
- *   2. TEMA       — papéis (fundo, texto, estados); trocar aqui prepara o dark mode (E3)
+ *   2. TEMA       — papéis (fundo, texto, estados); o modo escuro (12.10b, ADR-038)
+ *                   redefine SÓ esta camada, em três blocos: claro (:root), escuro e preto total
  *   3. CATEGORIAS — uma cor por macro; na v1 (E1, P&B) todas apontam para o neutro (E2 futuro)
  * Componentes usam só as camadas 2 e 3.
  */
@@ -31,16 +32,44 @@
   --verde-light: #EAF7EE;
   --verde-dark: #1E7B3B;
 
-  /* ---------- CAMADA 2 — TEMA ---------- */
+  /* Escuro (12.10b, ADR-038). Pares conferidos em tests/unit/test_contraste_cores.py. */
+  --escuro-fundo: #121212;
+  --escuro-cartao: #1A1A1A;
+  --escuro-borda: #2C2C2C;
+  --escuro-borda-campo: #737373;
+  --escuro-texto: #EDEDED;
+  --escuro-secundario: #A3A3A3;
+  --escuro-laranja-texto: #FDBA74;
+  --escuro-laranja-fundo: #2A1A0C;
+  --escuro-vermelho-texto: #FCA5A5;
+  --escuro-vermelho-fundo: #2A1212;
+  --escuro-verde-texto: #86EFAC;
+  --escuro-verde-fundo: #0F2A18;
+  --escuro-herdado-fundo: #262626;
+  --escuro-herdado-texto: #D4D4D4;
+  --preto-total-borda: #333333;
+  --preto-total-herdado-fundo: #1A1A1A;
+
+  /* ---------- CAMADA 2 — TEMA (claro; os outros modos estão no fim do arquivo) ---------- */
   /* manifest.json: background_color = --cor-fundo (#FFFFFF) e
-     theme_color = --cor-primaria (#000000), igual ao <meta name="theme-color">.
-     Um teste do pytest confere a correspondência (ADR-033). Provisório até o
-     modo escuro da 12.10. */
+     theme_color = --cor-primaria (#000000), igual ao <meta name="theme-color">
+     (valores do modo CLARO: o manifest não tem versão escura). Um teste do pytest
+     confere a correspondência (ADR-033 e ADR-038). */
+  color-scheme: light;
   --cor-fundo: var(--branco);
+  --cor-cartao: var(--cor-fundo);
+  --cor-barra: var(--cor-fundo);          /* barra inferior */
   --cor-texto: var(--preto);
   --cor-texto-secundario: var(--cinza-500);
   --cor-borda: var(--cinza-200);
+  --cor-borda-campo: var(--cor-borda);    /* campos, pílulas e seletores */
   --cor-primaria: var(--preto);
+
+  /* Linha herdada dos Tetos (ADR-037) */
+  --cor-herdado-fundo: var(--cinza-100);
+  --cor-herdado-borda: var(--cinza-600);
+  --cor-herdado-texto: var(--cinza-600);
+  --cor-etiqueta-texto: var(--cinza-700);
 
   /* Estados do teto (ADR-022): fundo + texto */
   --cor-estado-estourado: var(--vermelho-light);
@@ -49,6 +78,11 @@
   --cor-estado-alerta-texto: var(--laranja-dark);
   --cor-estado-folgado: var(--verde-light);
   --cor-estado-folgado-texto: var(--verde-dark);
+  /* Borda dos avisos: invisível no claro e no escuro; no preto total (fundo preto)
+     é ela que leva a cor do estado */
+  --cor-estado-estourado-borda: transparent;
+  --cor-estado-alerta-borda: transparent;
+  --cor-estado-folgado-borda: transparent;
 
   /* ---------- CAMADA 3 — CATEGORIAS (neutras na v1) ---------- */
   --cor-cat-alimentacao: var(--cor-borda);
@@ -76,4 +110,50 @@
   --altura-barra-inferior: 64px;
   --tamanho-botao-mais: 48px;
   --raio: 12px;
+}
+
+
+/* ---------- MODO ESCURO (12.10b, ADR-038) ----------
+   O modo é um atributo no <html>, posto por js/tema.js ANTES do CSS desenhar:
+   data-tema="claro|escuro" e, no escuro, data-preto="true" para o preto total.
+   Nenhum @media aqui: o Automático também é resolvido pelo tema.js. */
+html[data-tema="escuro"] {
+  color-scheme: dark;
+  --cor-fundo: var(--escuro-fundo);
+  --cor-cartao: var(--escuro-cartao);
+  --cor-barra: var(--preto);
+  --cor-texto: var(--escuro-texto);
+  --cor-texto-secundario: var(--escuro-secundario);
+  --cor-borda: var(--escuro-borda);
+  --cor-borda-campo: var(--escuro-borda-campo);
+  --cor-primaria: var(--escuro-texto);     /* botões claros com texto/ícone escuro */
+
+  --cor-herdado-fundo: var(--escuro-herdado-fundo);
+  --cor-herdado-borda: var(--escuro-secundario);
+  --cor-herdado-texto: var(--escuro-herdado-texto);
+  --cor-etiqueta-texto: var(--escuro-herdado-texto);
+
+  /* Alertas: fundo escuro tingido + texto claro (a barra usa a cor do texto) */
+  --cor-estado-estourado: var(--escuro-vermelho-fundo);
+  --cor-estado-estourado-texto: var(--escuro-vermelho-texto);
+  --cor-estado-alerta: var(--escuro-laranja-fundo);
+  --cor-estado-alerta-texto: var(--escuro-laranja-texto);
+  --cor-estado-folgado: var(--escuro-verde-fundo);
+  --cor-estado-folgado-texto: var(--escuro-verde-texto);
+}
+
+/* Preto total: fundo e cartões no mesmo preto, separados só por bordas finas;
+   o fundo dos avisos fica preto e a borda leva a cor */
+html[data-tema="escuro"][data-preto="true"] {
+  --cor-fundo: var(--preto);
+  --cor-cartao: var(--preto);
+  --cor-borda: var(--preto-total-borda);
+  --cor-herdado-fundo: var(--preto-total-herdado-fundo);
+
+  --cor-estado-estourado: var(--preto);
+  --cor-estado-alerta: var(--preto);
+  --cor-estado-folgado: var(--preto);
+  --cor-estado-estourado-borda: var(--escuro-vermelho-texto);
+  --cor-estado-alerta-borda: var(--escuro-laranja-texto);
+  --cor-estado-folgado-borda: var(--escuro-verde-texto);
 }

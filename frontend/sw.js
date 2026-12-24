@@ -13,7 +13,7 @@
 
 // Carimbo: AAAA.MM.DD-N (data da mudança e um contador no dia). É o número que
 // aparece em Configurações; este arquivo é a única fonte dele.
-const VERSAO_CACHE = '2026.12.22-1';
+const VERSAO_CACHE = '2026.12.23-1';
 
 const PREFIXO_CACHE = 'financas-casca-';
 const NOME_CACHE = PREFIXO_CACHE + VERSAO_CACHE;
@@ -29,6 +29,7 @@ const PRE_CACHE = [
   'css/reset.css',
   'css/variables.css',
   'css/style.css',
+  'js/tema.js',
   'js/api.js',
   'js/util/formatadores.js',
   'js/util/mascara.js',

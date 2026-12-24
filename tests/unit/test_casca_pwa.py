@@ -92,6 +92,7 @@ def test_apple_touch_icon_e_favicon():
 def _valor_tema(variavel: str) -> str:
     """Resolve uma variável da camada tema até a cor primitiva do variables.css."""
     css = (FRONTEND / "css/variables.css").read_text(encoding="utf-8")
+    css = css[:css.index('html[data-tema="escuro"]')]  # só o :root (modo claro, ADR-038)
     valores = dict(re.findall(r"(--[a-z0-9-]+):\s*([^;]+);", css))
     valor = valores[variavel].strip()
     while valor.startswith("var("):
@@ -100,11 +101,23 @@ def _valor_tema(variavel: str) -> str:
 
 
 def test_cores_do_manifest_correspondem_ao_tema():
-    """theme_color = --cor-primaria e background_color = --cor-fundo; meta igual (provisório até a 12.10)."""
+    """Manifest = valores do modo CLARO (o manifest não tem versão escura, ADR-038):
+    theme_color = --cor-primaria e background_color = --cor-fundo; as tags theme-color
+    do HTML (uma por modo do sistema) levam a cor da barra, preta nos três modos."""
     assert MANIFEST["theme_color"].upper() == _valor_tema("--cor-primaria") == "#000000"
     assert MANIFEST["background_color"].upper() == _valor_tema("--cor-fundo") == "#FFFFFF"
     html = (FRONTEND / "index.html").read_text(encoding="utf-8")
-    assert '<meta name="theme-color" content="#000000">' in html
+    assert '<meta name="theme-color" content="#000000" media="(prefers-color-scheme: light)" data-modo="claro">' in html
+    assert '<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" data-modo="escuro">' in html
+    tema = (FRONTEND / "js" / "tema.js").read_text(encoding="utf-8")
+    assert "var COR_DA_BARRA = { claro: '#000000', escuro: '#000000', preto: '#000000' };" in tema
+
+
+def test_tema_js_vem_antes_do_css_e_sem_defer():
+    """Sem piscar (ADR-038): o script que põe data-tema roda no <head>, síncrono, antes do CSS."""
+    html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+    assert '<script src="js/tema.js"></script>' in html
+    assert html.index('src="js/tema.js"') < html.index('href="css/variables.css"')
 
 
 # Carimbo de versão ---------------------------------------------------------------------

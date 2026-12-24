@@ -15,6 +15,24 @@ document.addEventListener('alpine:init', () => {
     resultadoBackupErro: false,
     falhaLeituraBackup: false,
 
+    // Aparência (ADR-038): o estado real mora no js/tema.js; aqui só o espelho da tela
+    opcoesAparencia: [
+      { valor: 'auto', rotulo: 'Automático' },
+      { valor: 'claro', rotulo: 'Claro' },
+      { valor: 'escuro', rotulo: 'Escuro' },
+    ],
+    aparencia: window.tema ? window.tema.obter().modo : 'auto',
+    pretoTotal: window.tema ? window.tema.obter().preto : false,
+
+    escolherAparencia(valor) {
+      window.tema?.definirModo(valor);
+      this.aparencia = valor;
+    },
+    escolherPreto(ligado) {
+      window.tema?.definirPreto(ligado);
+      this.pretoTotal = Boolean(ligado);
+    },
+
     init() {
       // Consulta ao abrir a tela (e não na carga do app, que abre no Dashboard)
       this.$watch(() => this.$store.app.telaAtiva, (tela) => {
